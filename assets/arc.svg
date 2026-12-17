@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 190">
+  <defs>
+    <linearGradient id="metal" x2="0" y2="1">
+      <stop stop-color="#aa8764"/><stop offset=".4" stop-color="#54433c"/><stop offset="1" stop-color="#191713"/>
+    </linearGradient>
+    <pattern id="bands" width="28" height="80" patternUnits="userSpaceOnUse">
+      <path fill="#201b18" d="M0 0h18v80H0z"/><path fill="#985023" d="M0 0h4v80H0z"/>
+    </pattern>
+  </defs>
+  <g transform="rotate(3 300 80)">
+    <path fill="#180f0c" stroke="#99654a" stroke-width="4" d="M319 38h105l33 18h120v92h-46l-74-43h-45l-23 68h-44l19-75h-45z"/>
+    <path fill="#883822" d="M434 62h127v71h-17L434 80z"/>
+    <path fill="#ffaa43" d="M66 41h255v70H66z"/>
+    <path fill="url(#bands)" stroke="#be803e" stroke-width="6" d="M66 41h255v70H66z"/>
+    <path fill="url(#metal)" d="M42 25h43v100H42zM300 40l27-18h84l32 26v44l-52 26h-91z"/>
+    <circle cx="365" cy="70" r="32" fill="#211d18" stroke="#b47841" stroke-width="6"/>
+    <circle cx="365" cy="70" r="18" fill="none" stroke="#ffaf38" stroke-width="7"/>
+    <ellipse cx="25" cy="75" rx="10" ry="62" fill="none" stroke="#ffaf38" stroke-width="6"/>
+  </g>
+</svg>

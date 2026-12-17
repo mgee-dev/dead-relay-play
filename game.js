@@ -1,0 +1,220 @@
+function rand(n) {
+  const bound = 2 ** 32 - (2 ** 32 % n);
+  const v = new Uint32Array(1);
+  do {
+    crypto.getRandomValues(v);
+  } while (v[0] >= bound);
+  return v[0] % n;
+}
+const tools = [
+  "Spyglass",
+  "Discard",
+  "Handcuff",
+  "Inverter",
+  "Steal",
+  "Shield",
+  "Handsaw",
+  "Repair Pack",
+];
+function drawItem(random = rand) {
+  return random(20) === 0 ? "Unstable Battery" : tools[random(tools.length)];
+}
+const living = (r) => r.players.filter((p) => p.hp > 0);
+function note(r, msg) {
+  r.log = [msg, ...r.log].slice(0, 6);
+}
+function deal(r) {
+  r.round++;
+  const n = Math.min(8, r.round + 3);
+  r.pulses = Array.from({ length: n }, (_, i) => i < Math.ceil(n / 2));
+  for (let i = n - 1; i; i--) {
+    const j = rand(i + 1);
+    [r.pulses[i], r.pulses[j]] = [r.pulses[j], r.pulses[i]];
+  }
+  for (const p of living(r)) {
+    if (r.round === 1) {
+      p.hand.push("Spyglass", "Handsaw");
+      continue;
+    }
+    for (let i = 0; i < Math.min(3, r.round) && p.hand.length < 4; i++)
+      p.hand.push(drawItem());
+  }
+  note(r, "Round " + r.round + " · New pulses and items");
+}
+function start(r) {
+  Object.assign(r, {
+    phase: "play",
+    round: 0,
+    log: [],
+    inverted: false,
+    used: false,
+    mult: 1,
+    skip: false,
+    last: null,
+  });
+  for (const p of r.players)
+    Object.assign(p, { hp: r.max, hand: [], shield: false, peek: null });
+  const humans = r.players.filter((p) => !p.ai);
+  r.turn =
+    humans.length === 1 ? humans[0].id : r.players[rand(r.players.length)].id;
+  deal(r);
+}
+function next(r, id) {
+  let i = r.players.findIndex((p) => p.id === id);
+  do {
+    i = (i + 1) % r.players.length;
+  } while (!r.players[i].hp);
+  return r.players[i].id;
+}
+function act(r, p, action, target, random = rand) {
+  if (r.phase !== "play" || p.id !== r.turn || !p.hp) return false;
+  const q = living(r).find((x) => x.id === target);
+  if (action !== "Route") {
+    const i = p.hand.indexOf(action);
+    if (
+      i < 0 ||
+      (r.used &&
+        !(
+          ["Handsaw", "Inverter"].includes(action) &&
+          p.peek != null &&
+          r.mult === 1 &&
+          !r.inverted
+        ))
+    )
+      return false;
+    switch (action) {
+      case "Repair Pack":
+      case "Unstable Battery": {
+        if (p.hp >= r.max) return false;
+        const delta = action === "Repair Pack" ? 1 : random(2) ? 2 : -1;
+        const before = p.hp;
+        p.hp = Math.min(r.max, p.hp + delta);
+        p.hand.splice(i, 1);
+        r.used = true;
+        note(
+          r,
+          p.name +
+            " used " +
+            action +
+            " · " +
+            (delta > 0 ? "+" : "") +
+            (p.hp - before) +
+            " HP" +
+            (p.hp ? "" : " / OUT"),
+        );
+        if (!p.hp) finishTurn(r, p, false);
+        return true;
+      }
+      case "Spyglass":
+        p.peek = r.pulses.at(-1);
+        break;
+      case "Discard":
+        if (r.pulses.length === 1) return false;
+        break;
+      case "Handcuff":
+        r.skip = true;
+        break;
+      case "Inverter":
+        r.pulses[r.pulses.length - 1] = !r.pulses.at(-1);
+        r.inverted = true;
+        p.peek = r.pulses.at(-1);
+        break;
+      case "Shield":
+        if (p.shield) return false;
+        p.shield = true;
+        break;
+      case "Handsaw":
+        r.mult = 2;
+        break;
+      case "Steal":
+        if (!q || q === p || !q.hand.length) return false;
+        p.hand.push(...q.hand.splice(rand(q.hand.length), 1));
+        break;
+      default:
+        return false;
+    }
+    p.hand.splice(i, 1);
+    r.used = true;
+    note(
+      r,
+      p.name + " used " + action + (action === "Steal" ? " on " + q.name : ""),
+    );
+    if (action !== "Discard") return true;
+  } else if (!q) return false;
+  const bad = r.pulses.pop();
+  for (const x of r.players) x.peek = null;
+  r.last = bad ? "Dangerous" : "Safe";
+  if (action === "Discard") {
+    note(r, "Discarded " + r.last);
+    if (r.pulses.length) return true;
+  } else {
+    const before = q.hp;
+    if (bad && q.shield) q.shield = false;
+    else if (bad) q.hp = Math.max(0, q.hp - r.mult);
+    note(
+      r,
+      p.name +
+        " → " +
+        q.name +
+        " / " +
+        r.last +
+        " " +
+        (q.hp < before
+          ? q.hp - before + " HP"
+          : bad
+            ? "blocked"
+            : q === p
+              ? "· go again"
+              : "· no damage") +
+        (q.hp ? "" : " / OUT"),
+    );
+  }
+  finishTurn(r, p, !bad && q === p);
+  return true;
+}
+function finishTurn(r, p, repeat) {
+  r.used = false;
+  r.inverted = false;
+  r.mult = 1;
+  if (living(r).length === 1) {
+    r.phase = "end";
+    r.turn = living(r)[0].id;
+    r.winner = living(r)[0].name;
+    return true;
+  }
+  r.turn = repeat ? p.id : next(r, p.id);
+  if (r.skip && r.turn !== p.id) {
+    r.turn = next(r, r.turn);
+    r.skip = false;
+  }
+  r.skip = false;
+  if (!r.pulses.length) deal(r);
+  return true;
+}
+function bot(r, p) {
+  const foes = living(r)
+    .filter((x) => x !== p)
+    .sort((a, b) => a.hp - b.hp);
+  if (
+    r.used &&
+    p.peek === true &&
+    r.mult === 1 &&
+    act(r, p, "Handsaw", foes[0].id)
+  )
+    return;
+  if (!r.used)
+    for (const a of [
+      "Repair Pack",
+      ...(p.hp > 1 && r.max - p.hp >= 2 ? ["Unstable Battery"] : []),
+      "Spyglass",
+      "Shield",
+      "Handcuff",
+      "Handsaw",
+      "Steal",
+      "Inverter",
+    ])
+      if (act(r, p, a, foes[0].id)) return;
+  const bad = p.peek ?? r.pulses.filter(Boolean).length * 2 >= r.pulses.length;
+  act(r, p, "Route", bad ? foes[0].id : p.id);
+}
+export { start, act, bot, tools, note, drawItem };

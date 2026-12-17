@@ -1,0 +1,324 @@
+import { start, act, bot } from "./game.js";
+import { help, turnPanel } from "./turn.js";
+import { audio, sound } from "./audio.js";
+const $ = (s) => document.querySelector(s),
+  main = $("main"),
+  modal = $("dialog");
+const o = {
+  Master: 60,
+  Music: 35,
+  Effects: 60,
+  Graphics: true,
+  Shadows: true,
+  Camera: true,
+  Grain: true,
+  CRT: true,
+  "Reduced motion": matchMedia("(prefers-reduced-motion)").matches,
+  "Low performance": false,
+  ...JSON.parse(localStorage.options || "{}"),
+};
+let scene, game, timer;
+function apply() {
+  document.body.className = [
+    o.Grain && !o["Low performance"] ? "grain" : "",
+    o.CRT ? "crt" : "",
+    o["Reduced motion"] ? "still" : "",
+  ].join(" ");
+  localStorage.options = JSON.stringify(o);
+  scene?.update(o, game);
+}
+apply();
+import("./scene.js")
+  .then((m) => {
+    scene = m.create();
+    apply();
+  })
+  .catch(() => $("#scene").classList.add("fallback"));
+
+function toast(v) {
+  clearTimeout(timer);
+  $("output").textContent = v;
+  timer = setTimeout(() => ($("output").textContent = ""), 3800);
+}
+
+const btn = (op, label, cls = "", id = "", off = false) =>
+  '<button class="' +
+  cls +
+  '" data-op="' +
+  op +
+  '" data-id="' +
+  id +
+  '" ' +
+  (off ? "disabled" : "") +
+  ">" +
+  label +
+  "</button>";
+
+let match, botTimer;
+function menu() {
+  clearTimeout(botTimer);
+  game = match = null;
+  modal.close();
+  apply();
+  main.innerHTML =
+    '<section class="menu"><small>▰▰▰ &nbsp; SIGNAL LOST</small><h1>DEAD<br>RELAY</h1>' +
+    [
+      ["solo", "Singleplayer"],
+      ["shared", "Pass & Play · One iPad"],
+      ["help", "How to Play"],
+      ["settings", "Settings"],
+    ]
+      .map(([op, label], i) =>
+        btn(op, label + "<span>↗</span>", i ? "" : "hot"),
+      )
+      .join("") +
+    "</section>";
+}
+function popup(title, body) {
+  modal.innerHTML =
+    btn("close", "×", "close") + "<h2>" + title + "</h2>" + body;
+  modal.showModal();
+}
+
+function entry(op) {
+  const shared = op === "shared";
+  popup(
+    shared ? "Pass & Play" : "Singleplayer",
+    "<p>" +
+      (shared
+        ? "Two players, one screen. Pass the device when the name changes."
+        : "Play against the computer. You go first.") +
+      "</p><form><label>" +
+      (shared ? "Player 1" : "Nickname") +
+      '<input id="first" required maxlength="16" value="Player 1"></label>' +
+      (shared
+        ? '<label>Player 2<input id="second" required maxlength="16" value="Player 2"></label>'
+        : "") +
+      '<button class="hot">Start game</button></form>',
+  );
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    const a = $("#first").value.trim(),
+      b = shared
+        ? $("#second").value.trim()
+        : a.toLowerCase() === "echo"
+          ? "Static"
+          : "Echo";
+    if (
+      ![a, b].every((n) => /^[-a-zA-Z0-9_ ]{1,16}$/.test(n)) ||
+      a.toLowerCase() === b.toLowerCase()
+    ) {
+      modal.querySelector("p").textContent =
+        "Use different names with letters, numbers, spaces, - or _.";
+      return;
+    }
+    match = {
+      max: 6,
+      shared,
+      players: [
+        { id: "one", name: a, ai: false },
+        { id: "two", name: b, ai: !shared },
+      ],
+    };
+    modal.close();
+    restart();
+  };
+}
+function restart() {
+  start(match);
+  match.covered = match.shared;
+  game = null;
+  render();
+}
+function active() {
+  return match.players.find((x) => x.id === match.turn);
+}
+function render() {
+  clearTimeout(botTimer);
+  const r = match,
+    me = r.shared ? active() : r.players[0];
+  const g = {
+    ...r,
+    you: me.id,
+    hand: r.covered ? [] : me.hand.slice(),
+    peek: r.covered ? null : me.peek,
+    log: r.log.slice(),
+    players: r.players.map((x) => ({
+      id: x.id,
+      name: x.name,
+      count: x.hand.length,
+      hp: x.hp,
+      shield: x.shield,
+    })),
+    bad: r.pulses.filter(Boolean).length,
+    total: r.pulses.length,
+  };
+  if (game && g.log[0] !== game.log[0]) {
+    sound(o, true);
+  }
+  if (
+    game?.phase === "play" &&
+    g.last &&
+    (g.total !== game.total || g.round !== game.round)
+  ) {
+    scene?.pulse(g.last);
+    toast("Pulse · " + g.last);
+  }
+  game = g;
+  draw(g);
+  apply();
+
+  if (r.phase === "play" && active().ai) {
+    botTimer = setTimeout(() => {
+      bot(r, active());
+      render();
+    }, 1150);
+  }
+}
+function play(value, target) {
+  if (!match || match.covered || active().ai) return;
+  const p = active();
+  if (!act(match, p, value, target)) return toast("Choose another action.");
+  match.covered = match.shared && match.phase === "play" && match.turn !== p.id;
+  render();
+}
+function draw(g) {
+  const me = g.players.find((x) => x.id === g.you),
+    end = g.phase === "end",
+    turn = g.turn === g.you && !end;
+  const current = g.players.find((x) => x.id === g.turn);
+  if (g.shared && g.covered) {
+    modal.close();
+    main.innerHTML =
+      '<section class="panel handoff"><small>Pass & Play</small><h2>Pass to ' +
+      current.name +
+      "</h2><p>Only " +
+      current.name +
+      " should look at the screen now.</p>" +
+      btn("reveal", "Show my turn", "hot") +
+      btn("leave", "End game") +
+      "</section>";
+    window.scrollTo(0, 0);
+    return;
+  }
+
+  const seats = g.players
+    .map(
+      (x) =>
+        '<div class="seat ' +
+        (x.id === g.turn ? "active" : "") +
+        '"><button disabled>' +
+        x.name +
+        (x === me && !end ? " (you)" : "") +
+        "<span>" +
+        (x.hp
+          ? (x.shield ? "Shield " : "") +
+            x.hp +
+            "/" +
+            g.max +
+            " HP · " +
+            x.count +
+            (x.count === 1 ? " item" : " items")
+          : "OUT") +
+        "</span></button></div>",
+    )
+    .join("");
+  const title = end
+    ? g.winner + " wins"
+    : turn && !g.shared
+      ? "Your turn"
+      : current.name + "’s turn";
+  main.innerHTML =
+    '<section class="panel"><div class="row"><small>Round ' +
+    g.round +
+    "</small>" +
+    btn("help", "How to play") +
+    btn("leave", "Leave") +
+    "</div><h2>" +
+    title +
+    "</h2>" +
+    seats +
+    (end ? btn("reset", "Play again", "hot") : turnPanel(g, me, turn, btn)) +
+    "<aside>" +
+    g.log.slice(0, 4).join("<br>") +
+    "</aside></section>";
+}
+document.onclick = async (e) => {
+  audio(o);
+  const b = e.target.closest("button");
+  if (!b) return;
+  sound(o);
+  const { op, id } = b.dataset;
+  if (!op) return;
+  if (op === "close") return modal.close();
+
+  if (op === "shared" || op === "solo") return entry(op);
+  if (op === "leave") {
+    if (game.phase === "end" || confirm("End this game?")) menu();
+    return;
+  }
+  if (op === "reset") return restart();
+  if (op === "reveal") {
+    match.covered = false;
+    return render();
+  }
+  if (op === "settings") {
+    popup(
+      "Settings",
+      Object.entries(o)
+        .map(
+          ([k, v]) =>
+            "<label>" +
+            k +
+            '<input data-key="' +
+            k +
+            '" ' +
+            (typeof v === "boolean"
+              ? 'type="checkbox" ' + (v ? "checked" : "")
+              : 'type="range" value="' + v + '"') +
+            "></label>",
+        )
+        .join("") + btn("full", "Toggle fullscreen"),
+    );
+    modal.oninput = (e) => {
+      const x = e.target;
+      if (x.dataset.key) {
+        o[x.dataset.key] = x.type === "range" ? +x.value : x.checked;
+        apply();
+        audio(o);
+      }
+    };
+    return;
+  }
+  if (op === "full")
+    return (
+      document.fullscreenElement
+        ? document.exitFullscreen()
+        : document.documentElement.requestFullscreen?.()
+    )?.catch(() => toast("Fullscreen unavailable"));
+  if (op === "help")
+    return popup(
+      "How to play",
+      "<p><b>Last player with health wins.</b> HP means health. At zero, you’re out.</p><p>1. Tap the Spyglass to see the next pulse. Only you see the answer.</p><p>2. <b>Safe?</b> Take it yourself. Nobody loses health and you go again.</p><p>3. <em>Dangerous?</em> Send it to a rival. They lose 1 HP and the turn passes. Use the Handsaw first to make it 2 HP.</p><p>Without a Spyglass, guess using the counts. Sending a Safe pulse to a rival ends your turn with no damage. Taking a Dangerous one costs you health and your turn.</p><p>Use one item per turn. You can also use either the Handsaw or the Inverter after the Spyglass. New pulses and items arrive when the counter runs out.</p>" +
+        Object.entries(help)
+          .map(([a, v]) => "<p><em>" + a + "</em> · " + v + "</p>")
+          .join("") +
+        "<p>Singleplayer is against a computer. Pass & Play uses one device. Reloading ends the match.</p>",
+    );
+
+  if (op === "pick")
+    return popup(
+      "Steal from",
+      game.players
+        .filter((x) => x.id !== game.you && x.hp && x.count)
+        .map((x) => btn("steal", x.name + " · " + x.count + " items", "", x.id))
+        .join(""),
+    );
+  if (op === "steal" || op === "give") {
+    modal.close();
+
+    return play(op === "give" ? "Route" : "Steal", id);
+  }
+  if (op === "play") play(id);
+};
+menu();
