@@ -1,6 +1,6 @@
-import { createMotion } from "./motion.js?v=lift3";
-import { start, act, bot } from "./game.js?v=aura1";
-import { help, turnPanel } from "./turn.js";
+import { createMotion } from "./motion.js?v=items1";
+import { start, act, bot } from "./game.js?v=items1";
+import { help, turnPanel } from "./turn.js?v=items1";
 import { audio, sound } from "./audio.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -42,6 +42,7 @@ function apply() {
     /* Storage may be blocked. */
   }
   scene?.update(o, game);
+  showCuffs(game);
 }
 apply();
 function compatibility() {
@@ -54,7 +55,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=lift3")
+  import("./scene.js?v=items1")
     .then((m) => {
       scene = m.create();
       apply();
@@ -93,7 +94,83 @@ const screen = document.createElement("div");
 screen.id = "impact";
 document.body.append(screen);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function icon(name) {
+  return "./assets/" + name.toLowerCase().replaceAll(" ", "-") + ".png";
+}
+function showCuffs(g) {
+  const root = $("#scene");
+  root.querySelector(".cuffs")?.remove();
+  if (!g?.skip || g.turn !== g.you) return;
+  const links = Array.from(
+    { length: 11 },
+    (_, i) =>
+      '<ellipse cx="' +
+      (40 + i * 12) +
+      '" cy="' +
+      (21 + 12 * Math.sin((i * Math.PI) / 10)) +
+      '" rx="9" ry="' +
+      (i % 2 ? 3 : 6) +
+      '"/>',
+  ).join("");
+  root.insertAdjacentHTML(
+    "beforeend",
+    '<svg class="cuffs" viewBox="0 0 200 48" aria-hidden="true"><g stroke="#bbbcc2" fill="none" stroke-width="4">' +
+      links +
+      '<ellipse cx="23" cy="19" rx="20" ry="12" stroke-width="6"/><ellipse cx="177" cy="19" rx="20" ry="12" stroke-width="6"/></g></svg>',
+  );
+}
+async function showItem(item) {
+  animating = true;
+  cancelHold();
+  clearTimeout(timer);
+  $("output").textContent = "";
+  const { name, actor, change } = item;
+  const saw = name === "Handsaw";
+  const table = saw || name === "Handcuff";
+  const top = scrollY;
+  if (table && innerWidth <= 900 && !o["Reduced motion"]) window.scrollTo(0, 0);
+  screen.className = "resolving item-use";
+  screen.dataset.item = name;
+  const label = document.createElement("strong");
+  label.textContent =
+    actor +
+    " · " +
+    name +
+    (change != null ? "  " + (change > 0 ? "+" : "") + change + " HP" : "");
+  const image = new Image();
+  image.alt = "";
+  image.src = icon(name);
+  screen.append(image, label);
+  if (saw && !o["Reduced motion"]) {
+    const rect = $("#scene canvas")?.getBoundingClientRect();
+    if (rect) {
+      const h = Math.min(rect.height, rect.width * 1.15);
+      const center =
+        innerWidth > 900 && !$("#scene").classList.contains("motion")
+          ? 0.718
+          : 0.5;
+      image.style.left = rect.left + rect.width * center + h * 0.055 + "px";
+      image.style.top = rect.top + rect.height / 2 - h * 0.02 + "px";
+      image.style.width = h * 0.22 + "px";
+    }
+  }
+  await delay(o["Reduced motion"] ? 200 : 560);
+  if (saw) scene?.update(o, { ...game, mult: 2 });
+  if (name === "Handcuff") showCuffs({ ...game, skip: true });
+  await delay(o["Reduced motion"] ? 300 : 430);
+  screen.replaceChildren();
+  screen.className = "";
+  delete screen.dataset.item;
+  animating = false;
+  render();
+  if (table && !match.covered && top) window.scrollTo(0, top);
+}
 async function resolveTurn() {
+  if (match.item) {
+    const item = match.item;
+    match.item = null;
+    return showItem(item);
+  }
   const hit = match.effect;
   if (!hit) return render();
   delete match.effect;
@@ -105,6 +182,7 @@ async function resolveTurn() {
   screen.className = hit.ownTurn && !away ? "resolving dim" : "resolving";
   const lift = hit.opponent && scene && !o["Reduced motion"];
   if ((lift || away) && innerWidth <= 900) window.scrollTo(0, 0);
+  if (lift) $("#scene .cuffs")?.remove();
   scene?.beginPulse(lift, away);
   await delay(away ? 660 : lift ? 750 : 220);
   scene?.impact(hit.live);
@@ -290,10 +368,19 @@ function draw(g) {
         '"><button disabled>' +
         x.name +
         (x === me && !end ? " (you)" : "") +
+        (g.skip && x.id !== g.turn
+          ? '<b class="status"><img alt="" src="' +
+            icon("Handcuff") +
+            '">Cuffed · skip</b>'
+          : "") +
+        (x.shield
+          ? '<b class="status"><img alt="" src="' +
+            icon("Shield") +
+            '">Shield</b>'
+          : "") +
         "<span>" +
         (x.hp
-          ? (x.shield ? "Shield " : "") +
-            x.hp +
+          ? x.hp +
             "/" +
             g.max +
             " HP · " +
@@ -322,6 +409,12 @@ function draw(g) {
     "<aside>" +
     g.log.slice(0, 4).join("<br>") +
     "</aside></section>";
+  for (const b of main.querySelectorAll(".gear button")) {
+    const img = new Image();
+    img.alt = "";
+    img.src = icon(b.dataset.id);
+    b.querySelector("svg")?.replaceWith(img);
+  }
 }
 document.onclick = async (e) => {
   if (animating) return;
@@ -391,7 +484,7 @@ document.onclick = async (e) => {
   if (op === "help")
     return popup(
       "How to play",
-      "<p><b>Last player with health wins.</b> HP means health. At zero, you’re out.</p><p>1. Tap the Spyglass to see the next pulse. Only you see the answer.</p><p>2. <b>Safe?</b> Take it yourself. Nobody loses health and you go again.</p><p>3. <em>Dangerous?</em> Send it to a rival. They lose 1 HP and the turn passes. Use the Handsaw first to make it 2 HP.</p><p>Without a Spyglass, guess using the counts. Sending a Safe pulse to a rival ends your turn with no damage. Taking a Dangerous one costs you health and your turn.</p><p>Use one item per turn. You can also use either the Handsaw or the Inverter after the Spyglass. New pulses and items arrive when the counter runs out.</p>" +
+      "<p><b>Last player with health wins.</b> HP means health. At zero, you’re out.</p><p>1. Tap the Spyglass to see the next pulse. Only you see the answer.</p><p>2. <b>Safe?</b> Take it yourself. Nobody loses health and you go again.</p><p>3. <em>Dangerous?</em> Send it to a rival. They lose 1 HP and the turn passes. Use the Handsaw first to make it 2 HP.</p><p>Without a Spyglass, guess using the counts. Sending a Safe pulse to a rival ends your turn with no damage. Taking a Dangerous one costs you health and your turn.</p><p>Normally you can use one item. After the Spyglass you can use the Inverter, or the Handsaw on a Dangerous pulse. After the Inverter you can always use a Handsaw if you have one. The counts stay unchanged until the flipped pulse is used. New pulses and items arrive when the counter runs out.</p>" +
         Object.entries(help)
           .map(([a, v]) => "<p><em>" + a + "</em> · " + v + "</p>")
           .join("") +
@@ -414,6 +507,7 @@ document.onclick = async (e) => {
   if (op === "play") play(id);
 };
 menu();
+for (const name of Object.keys(help)) new Image().src = icon(name);
 let hold;
 function cancelHold() {
   if (hold) clearTimeout(hold.timer);

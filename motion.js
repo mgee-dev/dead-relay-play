@@ -3,6 +3,12 @@ export function createMotion() {
   const canvas = document.createElement("canvas"),
     ctx = canvas.getContext("2d");
   const sheet = new Image();
+  const short = new Image();
+  let cut = false;
+  short.onload = () => {
+    if (cut) paint(frame);
+  };
+  short.src = new URL("./assets/short.webp", import.meta.url).href;
   root.replaceChildren(canvas);
   root.classList.add("motion");
   let timers = [],
@@ -14,7 +20,17 @@ export function createMotion() {
     if (!loaded) return;
     const w = canvas.width,
       h = canvas.height;
-    ctx.drawImage(sheet, (i % 6) * w, Math.floor(i / 6) * h, w, h, 0, 0, w, h);
+    ctx.drawImage(
+      cut && short.naturalWidth ? short : sheet,
+      (i % 6) * w,
+      Math.floor(i / 6) * h,
+      w,
+      h,
+      0,
+      0,
+      w,
+      h,
+    );
     canvas.dataset.frame = String(i);
   }
   sheet.onload = () => {
@@ -35,7 +51,12 @@ export function createMotion() {
       timers.push(setTimeout(() => paint(first + j), delay + j * step));
   }
   return {
-    update() {},
+    update(o, g) {
+      if (cut !== (g?.mult === 2)) {
+        cut = g?.mult === 2;
+        paint(frame);
+      }
+    },
     inspect() {
       return null;
     },

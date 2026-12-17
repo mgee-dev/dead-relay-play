@@ -1,3 +1,4 @@
+import { canChain } from "./game.js?v=items1";
 const items = {
   "Repair Pack": ["Restore 1 HP", "M3 7h18v14H3z M8 7V3h8v4 M12 10v8m-4-4h8"],
   "Unstable Battery": [
@@ -25,7 +26,7 @@ const items = {
     "M10 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M22 9a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M9 13l6-3",
   ],
   Inverter: [
-    "Flip the current pulse between Live (Dangerous) and Blank (Safe)",
+    "Flip the next pulse without revealing it. You can still use the Handsaw.",
     "M3 8h18l-5-5 M21 16H3l5 5",
   ],
   Steal: [
@@ -39,8 +40,9 @@ export const help = Object.fromEntries(
 
 export function turnPanel(g, me, turn, btn) {
   const rivals = g.players.filter((p) => p.hp && p !== me);
-  const known =
-    g.peek ?? (g.bad === 0 ? false : g.bad === g.total ? true : null);
+  const known = g.inverted
+    ? null
+    : (g.peek ?? (g.bad === 0 ? false : g.bad === g.total ? true : null));
   const damage = g.mult;
   let html =
     '<div class="odds"><div><b>' +
@@ -50,6 +52,9 @@ export function turnPanel(g, me, turn, btn) {
     " Dangerous</b> −" +
     damage +
     " HP</div></div>";
+  if (g.inverted)
+    html +=
+      '<div class="flip">Inverter · +1 Safe or +1 Dangerous<br>Counts above are from before the flip. One pulse switched sides.</div>';
   if (!me.hp)
     return html + "<p>You’re out. Watch until the last player wins.</p>";
   if (!turn)
@@ -64,10 +69,11 @@ export function turnPanel(g, me, turn, btn) {
         : !g.used && g.hand.includes("Spyglass")
           ? "Try the Spyglass first. It shows you the next pulse."
           : "Think it’s Safe? Take it to go again. Otherwise send it to a rival.";
-  const title =
-    known == null
+  const title = g.inverted
+    ? "Next pulse hidden"
+    : known == null
       ? Math.round((g.bad / g.total) * 100) + "% chance of danger"
-      : (g.inverted ? "Inverter · " : g.peek != null ? "Spyglass · " : "") +
+      : (g.peek != null ? "Spyglass · " : "") +
         "Next pulse is " +
         (known ? "Dangerous" : "Safe");
   html +=
@@ -76,11 +82,7 @@ export function turnPanel(g, me, turn, btn) {
     "</strong>" +
     tip +
     "</div>";
-  const available = g.used
-    ? g.peek != null && g.mult === 1 && !g.inverted
-      ? g.hand.filter((a) => a === "Inverter" || (g.peek && a === "Handsaw"))
-      : []
-    : g.hand;
+  const available = g.hand.filter((a) => canChain(g, g.peek, a));
   if (g.mult === 2)
     html +=
       '<strong class="boost">Handsaw active · 2 damage if Dangerous</strong>';

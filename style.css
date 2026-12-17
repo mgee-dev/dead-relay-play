@@ -521,7 +521,12 @@ output {
   background: #000b;
 }
 #impact.aura {
-  background: radial-gradient(ellipse, transparent 42%, #36ff9359 85%, #64ffafaa);
+  background: radial-gradient(
+    ellipse,
+    transparent 42%,
+    #36ff9359 85%,
+    #64ffafaa
+  );
   box-shadow: inset 0 0 9vmin 1vmin #39ff99bc;
 }
 body:not(.still) #impact.dim {
@@ -531,12 +536,21 @@ body:not(.still) #impact.aura {
   animation: aura 800ms ease-out both;
 }
 @keyframes dim {
-  from { opacity: 0; }
+  from {
+    opacity: 0;
+  }
 }
 @keyframes aura {
-  0% { opacity: 0.45; }
-  20%, 52% { opacity: 1; }
-  100% { opacity: 0; }
+  0% {
+    opacity: 0.45;
+  }
+  20%,
+  52% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 body {
   isolation: isolate;
@@ -567,5 +581,217 @@ body {
   }
   body:has(#scene.motion) main {
     margin-top: calc(min(115vw, 58vh) - 22px);
+  }
+}
+.flip,
+.status {
+  color: #ffd18c;
+}
+.flip {
+  background: #302510;
+  padding: 10px;
+  line-height: 1.45;
+  font-size: 13px;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 7px;
+}
+.status img {
+  width: 30px;
+  height: 30px;
+  image-rendering: pixelated;
+}
+.cuffs {
+  position: absolute;
+  z-index: 2;
+  left: 71.8%;
+  top: 35%;
+  width: 28vh;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 2px 1px black);
+}
+.motion .cuffs {
+  left: 72%;
+  width: min(19.3vw, 31.2vh);
+  top: calc(50% - min(10.35vw, 16.72vh));
+}
+@media (max-width: 900px) {
+  #scene .cuffs {
+    left: 50%;
+    width: min(32.2vw, 16.24vh);
+    top: 35%;
+  }
+}
+.item-use img,
+.item-use strong {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.item-use img {
+  top: 43%;
+  width: min(30vw, 21vh, 156px);
+  image-rendering: pixelated;
+  filter: drop-shadow(0 6px 5px #000);
+}
+.item-use strong {
+  top: 61%;
+  background: #100f0ee8;
+  border: 1px solid #dbb67a;
+  padding: 12px 16px;
+  text-align: center;
+  color: #ffddaa;
+  max-width: 95vw;
+  white-space: normal;
+}
+.item-use:not([data-item="Handsaw"]) {
+  background: #06040461;
+}
+body:not(.still) .item-use img {
+  animation: var(--move, playItem) 0.98s both;
+}
+.item-use[data-item="Handsaw"] img {
+  --move: saw;
+}
+.item-use[data-item="Spyglass"] img {
+  --move: scan;
+}
+.item-use[data-item="Inverter"] img {
+  --move: invertItem;
+}
+.item-use[data-item="Discard"] img {
+  --move: discardItem;
+}
+.item-use[data-item="Steal"] img {
+  --move: stealItem;
+}
+.item-use[data-item="Repair Pack"] img {
+  --move: healItem;
+}
+.item-use[data-item="Unstable Battery"] img {
+  --move: jolt;
+}
+.item-use[data-item="Handcuff"] img {
+  --move: cuffItem;
+}
+@keyframes playItem {
+  0%,
+  100% {
+    scale: 0.5;
+    opacity: 0;
+  }
+  30%,
+  75% {
+    scale: 1;
+    opacity: 1;
+  }
+}
+@keyframes saw {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  15%,
+  42%,
+  69% {
+    transform: translate(-72%, -50%) rotate(75deg);
+    opacity: 1;
+  }
+  28%,
+  55%,
+  82% {
+    transform: translate(-28%, -50%) rotate(75deg);
+    opacity: 1;
+  }
+}
+@keyframes scan {
+  0% {
+    transform: translate(-100%, -50%);
+    opacity: 0;
+  }
+  45% {
+    transform: translate(-20%, -50%) scale(1.2);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes invertItem {
+  0% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  85%,
+  100% {
+    transform: translate(-50%, -50%) rotate(180deg);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes discardItem {
+  60% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, 100%) rotate(55deg);
+    opacity: 0;
+  }
+}
+@keyframes stealItem {
+  0% {
+    transform: translate(120%, -90%);
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-160%, 0);
+    opacity: 0;
+  }
+}
+@keyframes healItem {
+  0% {
+    transform: translate(-50%, 0);
+    opacity: 0;
+  }
+  55% {
+    filter: drop-shadow(0 0 16px #76ffac);
+  }
+  100% {
+    transform: translate(-50%, -90%);
+    opacity: 0;
+  }
+}
+@keyframes jolt {
+  20%,
+  60% {
+    rotate: 10deg;
+  }
+  40%,
+  80% {
+    rotate: -10deg;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes cuffItem {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  65%,
+  100% {
+    transform: translate(-50%, -100%) scale(0.45);
+    opacity: 0;
   }
 }

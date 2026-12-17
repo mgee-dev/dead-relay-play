@@ -251,12 +251,33 @@ export function create() {
   mesh(gun, black, 0.02, 0.2, 2.68, 0.66, 0.33, 0.1);
   mesh(gun, 0x302e2c, 0, 0.22, 0.24, 0.38, 0.37, 1.17);
   mesh(gun, iron, 0, 0.414, 0.32, 0.27, 0.02, 0.56);
-  for (const x of [-0.09, 0.09])
-    mesh(gun, black, x, 0.26, -1.51, 0.104, 2.72, 0.105, round).rotation.x =
+  const front = new T.Group();
+  gun.add(front);
+  const short = new T.Group();
+  gun.add(short);
+  short.visible = false;
+  for (const x of [-0.09, 0.09]) {
+    mesh(short, iron, x, 0.26, -0.83, 0.105, 1.36, 0.105, round).rotation.x =
       Math.PI / 2;
-  mesh(gun, wood, 0, 0.17, -1.12, 0.48, 0.32, 1.31);
+    mesh(short, black, x, 0.26, -1.515, 0.078, 0.014, 0.078, round).rotation.x =
+      Math.PI / 2;
+  }
+  mesh(short, wood, 0, 0.17, -0.86, 0.48, 0.32, 0.79);
+  for (const x of [-0.09, 0.09])
+    mesh(front, black, x, 0.26, -1.51, 0.104, 2.72, 0.105, round).rotation.x =
+      Math.PI / 2;
+  mesh(front, wood, 0, 0.17, -1.12, 0.48, 0.32, 1.31);
   for (let i = 0; i < 7; i++)
-    mesh(gun, 0x502818, 0, 0.18, -0.68 - i * 0.14, 0.49, 0.33, 0.036);
+    mesh(
+      i < 5 ? gun : front,
+      0x502818,
+      0,
+      0.18,
+      -0.68 - i * 0.14,
+      0.49,
+      0.33,
+      0.036,
+    );
   gun.rotation.y = -0.33;
   const gloves = new T.Group();
   gun.add(gloves);
@@ -409,7 +430,8 @@ export function create() {
       const tilt = smooth(progress / 0.58);
       const pitch = 1.43 * tilt;
       // Keep the stock above the felt as the barrel tips up, then lift clear.
-      const height = 2.8 * Math.sin(pitch) + 5.6 * smooth((progress - 0.42) / 0.58);
+      const height =
+        2.8 * Math.sin(pitch) + 5.6 * smooth((progress - 0.42) / 0.58);
       gun.rotation.set(pitch, -0.33 * (1 - tilt), 0);
       gun.position.set(0, height, 0);
     }
@@ -461,6 +483,9 @@ export function create() {
       fired = false;
     },
     update(o, g) {
+      short.visible = g?.mult === 2;
+      front.visible = !short.visible;
+      glow.position.z = burst.position.z = short.visible ? -1.69 : -3.13;
       const change =
         !opt.Master ||
         opt.Graphics !== o.Graphics ||

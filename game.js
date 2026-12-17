@@ -47,6 +47,7 @@ function start(r) {
     round: 0,
     log: [],
     inverted: false,
+    item: null,
     used: false,
     mult: 1,
     skip: false,
@@ -66,22 +67,21 @@ function next(r, id) {
   } while (!r.players[i].hp);
   return r.players[i].id;
 }
+export function canChain(r, peek, action) {
+  if (!r.used) return true;
+  if (r.mult !== 1) return false;
+  if (r.inverted) return action === "Handsaw";
+  return (
+    peek != null && (action === "Inverter" || (action === "Handsaw" && peek))
+  );
+}
 function act(r, p, action, target, random = rand) {
   if (r.phase !== "play" || p.id !== r.turn || !p.hp) return false;
   const q = living(r).find((x) => x.id === target);
   if (action !== "Route") {
     const i = p.hand.indexOf(action);
-    if (
-      i < 0 ||
-      (r.used &&
-        !(
-          ["Handsaw", "Inverter"].includes(action) &&
-          p.peek != null &&
-          r.mult === 1 &&
-          !r.inverted
-        ))
-    )
-      return false;
+    if (i < 0 || !canChain(r, p.peek, action)) return false;
+    const item = { name: action, actor: p.name };
     switch (action) {
       case "Repair Pack":
       case "Unstable Battery": {
@@ -89,6 +89,7 @@ function act(r, p, action, target, random = rand) {
         const delta = action === "Repair Pack" ? 1 : random(2) ? 2 : -1;
         const before = p.hp;
         p.hp = Math.min(r.max, p.hp + delta);
+        r.item = { ...item, change: p.hp - before };
         p.hand.splice(i, 1);
         r.used = true;
         note(
@@ -115,9 +116,9 @@ function act(r, p, action, target, random = rand) {
         r.skip = true;
         break;
       case "Inverter":
-        r.pulses[r.pulses.length - 1] = !r.pulses.at(-1);
+        // Apply the flip on consumption so public counts never reveal its direction.
         r.inverted = true;
-        p.peek = r.pulses.at(-1);
+        p.peek = null;
         break;
       case "Shield":
         if (p.shield) return false;
@@ -133,6 +134,7 @@ function act(r, p, action, target, random = rand) {
       default:
         return false;
     }
+    r.item = item;
     p.hand.splice(i, 1);
     r.used = true;
     note(
@@ -141,7 +143,7 @@ function act(r, p, action, target, random = rand) {
     );
     if (action !== "Discard") return true;
   } else if (!q) return false;
-  const bad = r.pulses.pop();
+  const bad = r.pulses.pop() !== r.inverted;
   for (const x of r.players) x.peek = null;
   r.last = bad ? "Dangerous" : "Safe";
   if (action === "Discard") {
@@ -220,7 +222,10 @@ function bot(r, p) {
       "Inverter",
     ])
       if (act(r, p, a, foes[0].id)) return;
-  const bad = p.peek ?? r.pulses.filter(Boolean).length * 2 >= r.pulses.length;
+  const danger = r.pulses.filter(Boolean).length;
+  const bad =
+    p.peek ??
+    (r.inverted ? r.pulses.length - danger : danger) * 2 >= r.pulses.length;
   act(r, p, "Route", bad ? foes[0].id : p.id);
 }
 export { start, act, bot, tools, note, drawItem };
