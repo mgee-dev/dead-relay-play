@@ -322,3 +322,57 @@ document.onclick = async (e) => {
   if (op === "play") play(id);
 };
 menu();
+let hold;
+function cancelHold() {
+  if (hold) clearTimeout(hold.timer);
+  hold = null;
+}
+document.addEventListener("pointerdown", (e) => {
+  cancelHold();
+  const b = e.target.closest(".gear button");
+  if (e.button !== 0 || modal.open) return;
+  const hit = e.target.closest(".panel,.menu,header,footer")
+    ? null
+    : scene?.inspect(e.clientX, e.clientY);
+  if (!b && !hit) return;
+  if (b) delete b.dataset.inspected;
+  const name = b?.dataset.id ?? hit.name;
+  hold = {
+    x: e.clientX,
+    y: e.clientY,
+    timer: setTimeout(() => {
+      if (b && !b.isConnected) return;
+      if (b) b.dataset.inspected = "true";
+      popup(name, "<p></p>" + btn("close", "Got it", "hot"));
+      modal.querySelector("p").textContent = help[name];
+      const image = hit ? new Image() : b.querySelector("img")?.cloneNode();
+      if (hit) image.src = hit.src;
+      if (image) {
+        image.className = "inspect";
+        modal.querySelector("p").before(image);
+      }
+      cancelHold();
+    }, 480),
+  };
+});
+document.addEventListener("pointermove", (e) => {
+  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10)
+    cancelHold();
+});
+for (const event of ["pointerup", "pointercancel", "blur"])
+  window.addEventListener(event, cancelHold);
+document.addEventListener("contextmenu", (e) => {
+  if (e.target.closest(".gear button")) e.preventDefault();
+});
+document.addEventListener(
+  "click",
+  (e) => {
+    const b = e.target.closest(".gear button");
+    if (b?.dataset.inspected && e.detail) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      delete b.dataset.inspected;
+    }
+  },
+  true,
+);

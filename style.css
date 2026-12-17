@@ -460,3 +460,44 @@ output {
   background: #302510;
 }
 
+@media (max-width: 900px) {
+  #scene {
+    height: var(--table-height, 62vw);
+  }
+  main {
+    margin-top: calc(var(--table-height, 62vw) - 22px);
+  }
+  #scene:after {
+    background: linear-gradient(transparent 90%, #0b0b0a);
+  }
+}
+.gear button {
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.gear img {
+  width: 52px;
+  height: 52px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.gear span {
+  overflow-wrap: anywhere;
+}
+.gear:before {
+  content: "Tap to use · Hold for details";
+  grid-column: 1/-1;
+  color: #e3c795;
+  font-size: 13px;
+}
+.gear button:only-child {
+  grid-column: 1/-1;
+}
+.inspect {
+  width: 130px;
+  image-rendering: pixelated;
+  display: block;
+  margin: auto;
+}
