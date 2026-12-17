@@ -1,10 +1,22 @@
+import { createMotion } from "./motion.js";
 import { start, act, bot } from "./game.js";
 import { help, turnPanel } from "./turn.js";
 import { audio, sound } from "./audio.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   modal = $("dialog");
+function savedOptions() {
+  try {
+    return JSON.parse(localStorage.options || "{}");
+  } catch {
+    return {};
+  }
+}
 const o = {
+  "Compatibility mode":
+    /AppleWebKit/.test(navigator.userAgent) &&
+    (!/Chrome|Chromium|Edg/.test(navigator.userAgent) ||
+      /iPad|iPhone|iPod/.test(navigator.userAgent)),
   Master: 60,
   Music: 35,
   Effects: 60,
@@ -15,7 +27,7 @@ const o = {
   CRT: true,
   "Reduced motion": matchMedia("(prefers-reduced-motion)").matches,
   "Low performance": false,
-  ...JSON.parse(localStorage.options || "{}"),
+  ...savedOptions(),
 };
 let scene, game, timer;
 function apply() {
@@ -24,17 +36,37 @@ function apply() {
     o.CRT ? "crt" : "",
     o["Reduced motion"] ? "still" : "",
   ].join(" ");
-  localStorage.options = JSON.stringify(o);
+  try {
+    localStorage.options = JSON.stringify(o);
+  } catch {
+    /* Storage may be blocked. */
+  }
   scene?.update(o, game);
 }
 apply();
-import("./scene.js")
-  .then((m) => {
-    scene = m.create();
-    apply();
-  })
-  .catch(() => $("#scene").classList.add("fallback"));
+function compatibility() {
+  if ($("#scene").classList.contains("motion")) return;
+  scene?.dispose?.();
+  scene = createMotion();
+  $("#status").textContent = "Local · Lite";
+  apply();
+}
 
+if (o["Compatibility mode"]) compatibility();
+else
+  import("./scene.js?v=webkit1")
+    .then((m) => {
+      scene = m.create();
+      apply();
+      const canvas = $("#scene canvas");
+      canvas.addEventListener("webglcontextlost", compatibility, {
+        once: true,
+      });
+      setTimeout(() => {
+        if (!canvas.dataset.rendered) compatibility();
+      }, 3500);
+    })
+    .catch(compatibility);
 function toast(v) {
   clearTimeout(timer);
   $("output").textContent = v;
@@ -68,7 +100,7 @@ async function resolveTurn() {
   animating = true;
   cancelHold();
   modal.close();
-  main.inert = true;
+  main.setAttribute("aria-busy", "true");
   screen.className = "resolving";
   const lift = hit.opponent && scene && !o["Reduced motion"];
   if (lift && innerWidth <= 900) window.scrollTo(0, 0);
@@ -84,7 +116,7 @@ async function resolveTurn() {
   } else if (lift) await delay(430);
   scene?.settle();
   screen.className = "";
-  main.inert = false;
+  main.removeAttribute("aria-busy");
   animating = false;
   render();
 }
@@ -323,6 +355,17 @@ document.onclick = async (e) => {
       if (x.dataset.key) {
         o[x.dataset.key] = x.type === "range" ? +x.value : x.checked;
         apply();
+        if (x.dataset.key === "Compatibility mode") {
+          if (o[x.dataset.key]) compatibility();
+          else {
+            modal
+              .querySelector("h2")
+              .insertAdjacentHTML(
+                "afterend",
+                "<p>Reload after this game to enable 3D.</p>",
+              );
+          }
+        }
         audio(o);
       }
     };

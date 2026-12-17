@@ -408,6 +408,11 @@ export function create() {
     canvas.dataset.rendered = "true";
   });
   return {
+    dispose() {
+      r.setAnimationLoop(null);
+      removeEventListener("resize", resize);
+      r.dispose();
+    },
     inspect(x, y) {
       const rect = canvas.getBoundingClientRect();
       const ray = new T.Raycaster();
