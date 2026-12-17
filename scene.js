@@ -404,9 +404,14 @@ export function create() {
     );
     gloves.visible = lift > 0.18;
     if (away) {
-      const progress = smooth((t - pulse) / 600) * (1 - smooth((t - returning) / 450));
-      gun.position.set(1.7 * progress, 7 * progress, 0);
-      gun.rotation.y -= 0.7 * progress;
+      const progress =
+        smooth((t - pulse) / 600) * (1 - smooth((t - returning) / 450));
+      const tilt = smooth(progress / 0.58);
+      const pitch = 1.43 * tilt;
+      // Keep the stock above the felt as the barrel tips up, then lift clear.
+      const height = 2.8 * Math.sin(pitch) + 5.6 * smooth((progress - 0.42) / 0.58);
+      gun.rotation.set(pitch, -0.33 * (1 - tilt), 0);
+      gun.position.set(0, height, 0);
     }
     burst.visible = fired && raised && elapsed >= 0 && elapsed < 100;
     glow.intensity = burst.visible ? 25 : 0;

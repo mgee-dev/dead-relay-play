@@ -25,7 +25,7 @@ export function createMotion() {
     canvas.dataset.rendered = "true";
   };
   sheet.onerror = () => root.classList.add("fallback");
-  sheet.src = new URL("./assets/motion.webp?v=lift2", import.meta.url).href;
+  sheet.src = new URL("./assets/motion.webp?v=lift3", import.meta.url).href;
   function reset() {
     timers.forEach(clearTimeout);
     timers = [];

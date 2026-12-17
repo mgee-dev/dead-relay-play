@@ -1,4 +1,4 @@
-import { createMotion } from "./motion.js?v=lift2";
+import { createMotion } from "./motion.js?v=lift3";
 import { start, act, bot } from "./game.js?v=aura1";
 import { help, turnPanel } from "./turn.js";
 import { audio, sound } from "./audio.js";
@@ -54,7 +54,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=lift2")
+  import("./scene.js?v=lift3")
     .then((m) => {
       scene = m.create();
       apply();
