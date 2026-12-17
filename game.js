@@ -151,7 +151,12 @@ function act(r, p, action, target, random = rand) {
     const before = q.hp;
     if (bad && q.shield) q.shield = false;
     else if (bad) q.hp = Math.max(0, q.hp - r.mult);
-    r.effect = { opponent: q !== p && !p.ai, live: bad, damage: before - q.hp };
+    r.effect = {
+      opponent: q !== p && !p.ai,
+      ownTurn: q === p && !p.ai,
+      live: bad,
+      damage: before - q.hp,
+    };
     note(
       r,
       p.name +

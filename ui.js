@@ -1,5 +1,5 @@
 import { createMotion } from "./motion.js";
-import { start, act, bot } from "./game.js";
+import { start, act, bot } from "./game.js?v=aura1";
 import { help, turnPanel } from "./turn.js";
 import { audio, sound } from "./audio.js";
 const $ = (s) => document.querySelector(s),
@@ -101,16 +101,21 @@ async function resolveTurn() {
   cancelHold();
   modal.close();
   main.setAttribute("aria-busy", "true");
-  screen.className = "resolving";
+  screen.className = hit.ownTurn ? "resolving dim" : "resolving";
   const lift = hit.opponent && scene && !o["Reduced motion"];
   if (lift && innerWidth <= 900) window.scrollTo(0, 0);
   scene?.beginPulse(lift);
   await delay(lift ? 750 : 220);
   scene?.impact(hit.live);
   sound(o, hit.live);
-  screen.className = hit.live ? "resolving danger" : "resolving safe";
-  await delay(260);
-  if (hit.damage) {
+  if (hit.ownTurn) {
+    screen.className = hit.live ? "resolving blackout" : "resolving aura";
+    await delay(hit.live ? 1000 : 800);
+  } else {
+    screen.className = hit.live ? "resolving danger" : "resolving safe";
+    await delay(260);
+  }
+  if (!hit.ownTurn && hit.damage) {
     screen.className = "resolving blackout";
     await delay(1000);
   } else if (lift) await delay(430);
