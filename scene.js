@@ -258,6 +258,64 @@ export function create() {
   for (let i = 0; i < 7; i++)
     mesh(gun, 0x502818, 0, 0.18, -0.68 - i * 0.14, 0.49, 0.33, 0.036);
   gun.rotation.y = -0.33;
+  const gloves = new T.Group();
+  gun.add(gloves);
+  for (const side of [-1, 1]) {
+    const z = side < 0 ? -0.95 : 0.83;
+    const glove = new T.Group();
+    glove.position.set(side * 0.18, 0.04, z);
+    gloves.add(glove);
+    mesh(glove, 0x332c28, side * 0.09, 0, 0, 0.28, 0.24, 0.45, orb);
+    for (let j = 0; j < 4; j++) {
+      mesh(
+        glove,
+        0x463c34,
+        side * 0.095,
+        0.14,
+        j * 0.14 - 0.22,
+        0.112,
+        0.18,
+        0.086,
+        orb,
+      );
+    }
+    mesh(
+      glove,
+      0x362e29,
+      -side * 0.11,
+      0.16,
+      0.16,
+      0.13,
+      0.13,
+      0.26,
+      orb,
+    ).rotation.y = -side * 0.55;
+    mesh(glove, black, side * 0.22, -0.14, 0.26, 0.29, 0.18, 0.26, orb);
+    const sleeve = mesh(
+      glove,
+      0x422522,
+      side * 0.93,
+      -0.69,
+      1.33,
+      0.34,
+      2.5,
+      0.34,
+      round,
+    );
+    sleeve.quaternion.setFromUnitVectors(
+      new T.Vector3(0, 1, 0),
+      new T.Vector3(side * 0.7, -0.55, 1.07).normalize(),
+    );
+  }
+  const glow = new T.PointLight(0xffb34e, 0, 6);
+  glow.position.set(0, 0.27, -3.1);
+  gun.add(glow);
+  const burst = mesh(gun, white, 0, 0.27, -3.13, 0.25, 0.25, 0.46, orb);
+  burst.material = new T.MeshBasicMaterial({ color: 0xffdd92 });
+  burst.castShadow = false;
+  let raised = false,
+    fired = false,
+    impactTime = -5000;
   const dealer = new T.Group();
   s.add(dealer);
   dealer.position.set(0, 0, -5.95);
@@ -317,13 +375,35 @@ export function create() {
       return;
     last = t;
     const a = opt["Reduced motion"] || !opt.Camera ? 0 : Math.sin(t * 0.00063);
-    cam.position.set(0.09 * a, 4.58, 7.3);
-    cam.lookAt(0, 0.5, -0.72);
+    const smooth = (x) => T.MathUtils.smoothstep(x, 0, 1);
+    const elapsed = t - impactTime;
+    const lift = raised
+      ? smooth((t - pulse) / 610) * (1 - smooth((elapsed - 230) / 450))
+      : 0;
+    const kick =
+      fired && raised && elapsed >= 0
+        ? Math.sin(Math.min(1, elapsed / 320) * Math.PI) *
+          Math.exp(-elapsed / 210)
+        : 0;
+    const zoom = opt.Camera ? lift : 0;
+    cam.position.set(0.09 * a, 4.58 - 1.33 * zoom, 7.3 - zoom);
+    cam.lookAt(0, 0.5 + 1.14 * zoom, -0.72 - 3.28 * zoom);
     dealer.rotation.z = a * 0.028;
     rim.intensity = 34 + a * 4;
-    gun.position.y = opt["Reduced motion"]
-      ? 0
-      : Math.max(0, 1 - (t - pulse) / 380) * 0.27;
+    gun.position.set(
+      0.43 * lift,
+      2.04 * lift + 0.1 * kick,
+      3.16 * lift + 0.34 * kick,
+    );
+    gun.rotation.set(
+      -0.105 * lift + 0.21 * kick,
+      -0.33 + 0.39 * lift,
+      0.09 * Math.sin(lift * Math.PI),
+    );
+    gloves.visible = lift > 0.18;
+    burst.visible = fired && raised && elapsed >= 0 && elapsed < 100;
+    glow.intensity = burst.visible ? 25 : 0;
+    dealer.rotation.x = -kick * 0.38;
     r.render(s, cam);
     canvas.dataset.rendered = "true";
   });
@@ -343,8 +423,19 @@ export function create() {
           return { name, src: icons[name] };
       }
     },
-    pulse() {
+    beginPulse(lift) {
+      raised = !!lift;
+      fired = false;
+      impactTime = Infinity;
       pulse = performance.now();
+    },
+    impact(live) {
+      impactTime = performance.now();
+      fired = live;
+    },
+    settle() {
+      raised = false;
+      fired = false;
     },
     update(o, g) {
       const change =

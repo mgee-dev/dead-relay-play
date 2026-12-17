@@ -501,3 +501,19 @@ output {
   display: block;
   margin: auto;
 }
+#impact.resolving {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  touch-action: none;
+  cursor: wait;
+}
+#impact.danger {
+  background: radial-gradient(ellipse, transparent 25%, #9c160c94);
+}
+#impact.safe {
+  background: radial-gradient(ellipse, transparent 50%, #76dfaf4a);
+}
+#impact.blackout {
+  background: #000;
+}

@@ -54,7 +54,40 @@ const btn = (op, label, cls = "", id = "", off = false) =>
   label +
   "</button>";
 
-let match, botTimer;
+let match,
+  botTimer,
+  animating = false;
+const screen = document.createElement("div");
+screen.id = "impact";
+document.body.append(screen);
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function resolveTurn() {
+  const hit = match.effect;
+  if (!hit) return render();
+  delete match.effect;
+  animating = true;
+  cancelHold();
+  modal.close();
+  main.inert = true;
+  screen.className = "resolving";
+  const lift = hit.opponent && scene && !o["Reduced motion"];
+  if (lift && innerWidth <= 900) window.scrollTo(0, 0);
+  scene?.beginPulse(lift);
+  await delay(lift ? 750 : 220);
+  scene?.impact(hit.live);
+  sound(o, hit.live);
+  screen.className = hit.live ? "resolving danger" : "resolving safe";
+  await delay(260);
+  if (hit.damage) {
+    screen.className = "resolving blackout";
+    await delay(1000);
+  } else if (lift) await delay(430);
+  scene?.settle();
+  screen.className = "";
+  main.inert = false;
+  animating = false;
+  render();
+}
 function menu() {
   clearTimeout(botTimer);
   game = match = null;
@@ -153,7 +186,12 @@ function render() {
     bad: r.pulses.filter(Boolean).length,
     total: r.pulses.length,
   };
-  if (game && g.log[0] !== game.log[0]) {
+  if (
+    game &&
+    g.log[0] !== game.log[0] &&
+    g.round === game.round &&
+    g.total === game.total
+  ) {
     sound(o, true);
   }
   if (
@@ -161,7 +199,6 @@ function render() {
     g.last &&
     (g.total !== game.total || g.round !== game.round)
   ) {
-    scene?.pulse(g.last);
     toast("Pulse · " + g.last);
   }
   game = g;
@@ -171,7 +208,7 @@ function render() {
   if (r.phase === "play" && active().ai) {
     botTimer = setTimeout(() => {
       bot(r, active());
-      render();
+      resolveTurn();
     }, 1150);
   }
 }
@@ -180,7 +217,7 @@ function play(value, target) {
   const p = active();
   if (!act(match, p, value, target)) return toast("Choose another action.");
   match.covered = match.shared && match.phase === "play" && match.turn !== p.id;
-  render();
+  resolveTurn();
 }
 function draw(g) {
   const me = g.players.find((x) => x.id === g.you),
@@ -244,6 +281,7 @@ function draw(g) {
     "</aside></section>";
 }
 document.onclick = async (e) => {
+  if (animating) return;
   audio(o);
   const b = e.target.closest("button");
   if (!b) return;
@@ -328,6 +366,7 @@ function cancelHold() {
   hold = null;
 }
 document.addEventListener("pointerdown", (e) => {
+  if (animating) return;
   cancelHold();
   const b = e.target.closest(".gear button");
   if (e.button !== 0 || modal.open) return;
