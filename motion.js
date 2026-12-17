@@ -14,18 +14,18 @@ export function createMotion() {
     if (!loaded) return;
     const w = canvas.width,
       h = canvas.height;
-    ctx.drawImage(sheet, (i % 5) * w, Math.floor(i / 5) * h, w, h, 0, 0, w, h);
+    ctx.drawImage(sheet, (i % 6) * w, Math.floor(i / 6) * h, w, h, 0, 0, w, h);
     canvas.dataset.frame = String(i);
   }
   sheet.onload = () => {
-    canvas.width = sheet.naturalWidth / 5;
-    canvas.height = sheet.naturalHeight / 5;
+    canvas.width = sheet.naturalWidth / 6;
+    canvas.height = sheet.naturalHeight / 6;
     loaded = true;
     paint(frame);
     canvas.dataset.rendered = "true";
   };
   sheet.onerror = () => root.classList.add("fallback");
-  sheet.src = new URL("./assets/motion.webp", import.meta.url).href;
+  sheet.src = new URL("./assets/motion.webp?v=lift2", import.meta.url).href;
   function reset() {
     timers.forEach(clearTimeout);
     timers = [];
@@ -39,10 +39,15 @@ export function createMotion() {
     inspect() {
       return null;
     },
-    beginPulse(lift) {
+    beginPulse(lift, away) {
       reset();
       raised = lift;
       if (lift) sequence(1, 10, 60, 61);
+      if (away) sequence(25, 11, 50, 55);
+    },
+    returnToTable() {
+      for (let j = 0; j < 10; j++)
+        timers.push(setTimeout(() => paint(34 - j), 40 + j * 42));
     },
     impact(live) {
       reset();

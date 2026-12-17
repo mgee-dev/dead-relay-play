@@ -1,4 +1,4 @@
-import { createMotion } from "./motion.js";
+import { createMotion } from "./motion.js?v=lift2";
 import { start, act, bot } from "./game.js?v=aura1";
 import { help, turnPanel } from "./turn.js";
 import { audio, sound } from "./audio.js";
@@ -54,7 +54,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=webkit1")
+  import("./scene.js?v=lift2")
     .then((m) => {
       scene = m.create();
       apply();
@@ -101,16 +101,22 @@ async function resolveTurn() {
   cancelHold();
   modal.close();
   main.setAttribute("aria-busy", "true");
-  screen.className = hit.ownTurn ? "resolving dim" : "resolving";
+  const away = !!(hit.ownTurn && scene && !o["Reduced motion"]);
+  screen.className = hit.ownTurn && !away ? "resolving dim" : "resolving";
   const lift = hit.opponent && scene && !o["Reduced motion"];
-  if (lift && innerWidth <= 900) window.scrollTo(0, 0);
-  scene?.beginPulse(lift);
-  await delay(lift ? 750 : 220);
+  if ((lift || away) && innerWidth <= 900) window.scrollTo(0, 0);
+  scene?.beginPulse(lift, away);
+  await delay(away ? 660 : lift ? 750 : 220);
   scene?.impact(hit.live);
   sound(o, hit.live);
   if (hit.ownTurn) {
     screen.className = hit.live ? "resolving blackout" : "resolving aura";
     await delay(hit.live ? 1000 : 800);
+    if (away) {
+      screen.className = "resolving";
+      scene.returnToTable();
+      await delay(480);
+    }
   } else {
     screen.className = hit.live ? "resolving danger" : "resolving safe";
     await delay(260);

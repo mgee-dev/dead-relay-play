@@ -314,6 +314,8 @@ export function create() {
   burst.material = new T.MeshBasicMaterial({ color: 0xffdd92 });
   burst.castShadow = false;
   let raised = false,
+    away = false,
+    returning = Infinity,
     fired = false,
     impactTime = -5000;
   const dealer = new T.Group();
@@ -401,6 +403,11 @@ export function create() {
       0.09 * Math.sin(lift * Math.PI),
     );
     gloves.visible = lift > 0.18;
+    if (away) {
+      const progress = smooth((t - pulse) / 600) * (1 - smooth((t - returning) / 450));
+      gun.position.set(1.7 * progress, 7 * progress, 0);
+      gun.rotation.y -= 0.7 * progress;
+    }
     burst.visible = fired && raised && elapsed >= 0 && elapsed < 100;
     glow.intensity = burst.visible ? 25 : 0;
     dealer.rotation.x = -kick * 0.38;
@@ -428,7 +435,9 @@ export function create() {
           return { name, src: icons[name] };
       }
     },
-    beginPulse(lift) {
+    beginPulse(lift, moveAway = false) {
+      away = moveAway;
+      returning = Infinity;
       raised = !!lift;
       fired = false;
       impactTime = Infinity;
@@ -438,7 +447,11 @@ export function create() {
       impactTime = performance.now();
       fired = live;
     },
+    returnToTable() {
+      returning = performance.now();
+    },
     settle() {
+      away = false;
       raised = false;
       fired = false;
     },
