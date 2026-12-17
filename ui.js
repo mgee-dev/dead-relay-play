@@ -1,6 +1,6 @@
 import { createMotion } from "./motion.js?v=items1";
-import { start, act, bot } from "./game.js?v=items1";
-import { help, turnPanel } from "./turn.js?v=items1";
+import { start, act, bot } from "./game.js?v=items2";
+import { help, turnPanel } from "./turn.js?v=items2";
 import { audio, sound } from "./audio.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -484,7 +484,7 @@ document.onclick = async (e) => {
   if (op === "help")
     return popup(
       "How to play",
-      "<p><b>Last player with health wins.</b> HP means health. At zero, you’re out.</p><p>1. Tap the Spyglass to see the next pulse. Only you see the answer.</p><p>2. <b>Safe?</b> Take it yourself. Nobody loses health and you go again.</p><p>3. <em>Dangerous?</em> Send it to a rival. They lose 1 HP and the turn passes. Use the Handsaw first to make it 2 HP.</p><p>Without a Spyglass, guess using the counts. Sending a Safe pulse to a rival ends your turn with no damage. Taking a Dangerous one costs you health and your turn.</p><p>Normally you can use one item. After the Spyglass you can use the Inverter, or the Handsaw on a Dangerous pulse. After the Inverter you can always use a Handsaw if you have one. The counts stay unchanged until the flipped pulse is used. New pulses and items arrive when the counter runs out.</p>" +
+      "<p><b>Last player with health wins.</b> HP means health. At zero, you’re out.</p><p>1. Tap the Spyglass to see the next pulse. Only you see the answer.</p><p>2. <b>Safe?</b> Take it yourself. Nobody loses health and you go again.</p><p>3. <em>Dangerous?</em> Send it to a rival. They lose 1 HP and the turn passes. Use the Handsaw first to make it 2 HP.</p><p>Without a Spyglass, guess using the counts. Sending a Safe pulse to a rival ends your turn with no damage. Taking a Dangerous one costs you health and your turn.</p><p>Normally you can use one item. After the Spyglass you can use the Inverter, or the Handsaw on a Dangerous pulse. You can use a Handsaw after a Repair Pack, Unstable Battery, Shield or Inverter. The Inverter keeps the counts unchanged until the flipped pulse is used. New pulses and items arrive when the counter runs out.</p>" +
         Object.entries(help)
           .map(([a, v]) => "<p><em>" + a + "</em> · " + v + "</p>")
           .join("") +

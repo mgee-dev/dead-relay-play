@@ -70,7 +70,8 @@ function next(r, id) {
 export function canChain(r, peek, action) {
   if (!r.used) return true;
   if (r.mult !== 1) return false;
-  if (r.inverted) return action === "Handsaw";
+  if (r.inverted || ["Repair Pack", "Unstable Battery", "Shield"].includes(r.used))
+    return action === "Handsaw";
   return (
     peek != null && (action === "Inverter" || (action === "Handsaw" && peek))
   );
@@ -91,7 +92,7 @@ function act(r, p, action, target, random = rand) {
         p.hp = Math.min(r.max, p.hp + delta);
         r.item = { ...item, change: p.hp - before };
         p.hand.splice(i, 1);
-        r.used = true;
+        r.used = action;
         note(
           r,
           p.name +
@@ -136,7 +137,7 @@ function act(r, p, action, target, random = rand) {
     }
     r.item = item;
     p.hand.splice(i, 1);
-    r.used = true;
+    r.used = action;
     note(
       r,
       p.name + " used " + action + (action === "Steal" ? " on " + q.name : ""),
