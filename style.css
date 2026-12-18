@@ -795,3 +795,79 @@ body:not(.still) .item-use img {
     opacity: 0;
   }
 }
+#scene {
+  overflow: hidden;
+  --focus: 71.8%;
+  --haze: rgba(80, 188, 186, 0.105);
+}
+#scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(
+      ellipse at var(--focus) 18%,
+      transparent 6%,
+      var(--haze) 32%,
+      transparent 58%
+    ),
+    radial-gradient(ellipse at var(--focus) 46%, transparent 35%, #02040880 85%);
+}
+#scene.critical {
+  --haze: rgba(251, 48, 14, 0.34);
+}
+body:not(.still) #scene.critical::before {
+  animation: alarmGlow 2.6s ease-in-out infinite alternate;
+}
+@keyframes alarmGlow {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+#scene.dust:after {
+  position: absolute;
+  inset: -20% -10%;
+  z-index: 1;
+  opacity: 0.56;
+  background:
+    radial-gradient(circle at 25% 40%, #ffeac2 0.6px, transparent 1.6px) 0
+      0/197px 251px,
+    radial-gradient(circle at 67% 24%, #ffdfaaaf 0.8px, transparent 2px) 0
+      0/281px 219px,
+    radial-gradient(circle at 82% 86%, #d1fffd9c 0.8px, transparent 1.6px) 0
+      0/139px 183px;
+  animation: drift 17s ease-in-out infinite alternate;
+}
+@keyframes drift {
+  0% {
+    transform: translate(-2%, 8%);
+    opacity: 0.32;
+  }
+  55% {
+    opacity: 0.68;
+  }
+  100% {
+    transform: translate(4%, -10%);
+    opacity: 0.4;
+  }
+}
+@media (max-width: 900px) {
+  #scene {
+    --focus: 50%;
+  }
+}
+#scene.motion canvas {
+  --fade: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+}
+@media (max-width: 900px) {
+  #scene.motion canvas {
+    width: min(100vw, 50.4vh);
+    height: auto;
+  }
+}

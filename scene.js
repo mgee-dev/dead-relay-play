@@ -1,4 +1,5 @@
 import * as T from "./three/three.module.min.js";
+import { bulkhead } from "./room.js";
 const black = 0x181619,
   iron = 0x68646a,
   wood = 0x80422c,
@@ -339,20 +340,46 @@ export function create() {
     returning = Infinity,
     fired = false,
     impactTime = -5000;
+  const wall = new T.CanvasTexture(bulkhead());
+  wall.colorSpace = T.SRGBColorSpace;
+  const room = new T.Mesh(
+    new T.PlaneGeometry(26, 13),
+    new T.MeshBasicMaterial({ map: wall }),
+  );
+  room.position.set(0, 1.4, -9);
+  s.add(room);
   const dealer = new T.Group();
   s.add(dealer);
   dealer.position.set(0, 0, -5.95);
-  const d = (...a) => mesh(dealer, ...a);
-  d(0x5e1213, 0, 0.16, 0, 1.75, 1.1, 0.64, orb);
+  const head = new T.Group(),
+    eyes = [];
+  dealer.add(head);
+  const d = (color, x, y, ...a) => mesh(head, color, x, y - 1.42, ...a);
+  const body = (...a) => mesh(dealer, ...a);
+  const chest = body(0x5e1213, 0, 0.16, 0, 1.75, 1.1, 0.64, orb);
+  const lens = new T.MeshBasicMaterial({ color: 0xffec99 });
   d(black, 0, 1.45, 0, 0.91, 1.03, 0.85, orb);
   d(0x81291e, 0, 1.43, 0.43, 0.77, 0.87, 0.56, orb);
   for (const i of [-1, 1]) {
     d(black, i * 0.31, 1.6, 0.93, 0.24, 0.21, 0.12, orb);
-    d(0xffbb54, i * 0.31, 1.61, 1.035, 0.05, 0.075, 0.03, orb);
-    d(0x640f12, i * 1.42, 0.36, 0.54, 0.46, 0.49, 1.09, orb);
-    d(black, i * 1.37, 0.35, 1.26, 0.47, 0.31, 0.44, orb);
+    const trim = d(
+      gold,
+      i * 0.31,
+      1.6,
+      1.013,
+      1,
+      1,
+      1,
+      new T.TorusGeometry(0.198, 0.022, 5, 14),
+    );
+    trim.scale.y = 0.9;
+    const eye = d(0xffbb54, i * 0.31, 1.61, 1.055, 0.072, 0.098, 0.03, orb);
+    eye.material = lens;
+    eyes.push(eye);
+    body(0x640f12, i * 1.42, 0.36, 0.54, 0.46, 0.49, 1.09, orb);
+    body(black, i * 1.37, 0.35, 1.26, 0.47, 0.31, 0.44, orb);
     for (let j = 0; j < 4; j++)
-      d(gold, i * (1.1 + j * 0.17), 0.33, 1.6, 0.06, 0.09, 0.18, orb);
+      body(gold, i * (1.1 + j * 0.17), 0.33, 1.6, 0.06, 0.09, 0.18, orb);
   }
   d(black, 0, 1.16, 0.91, 0.45, 0.21, 0.105, orb);
   for (let i = -4; i <= 4; i++)
@@ -376,7 +403,9 @@ export function create() {
   key.shadow.normalBias = 0.022;
   const rim = new T.PointLight(0xff3518, 40, 9);
   rim.position.set(0, 3, -4);
-  s.add(key, rim, new T.HemisphereLight(0xc5dbff, 0x42271e, 0.77));
+  const edge = new T.DirectionalLight(0x76dfdf, 1.6);
+  edge.position.set(4, 3, -6);
+  s.add(key, rim, edge, new T.HemisphereLight(0xc5dbff, 0x42271e, 0.77));
   let opt = {},
     pulse = -2000,
     last = 0;
@@ -411,8 +440,34 @@ export function create() {
     const zoom = opt.Camera ? lift : 0;
     cam.position.set(0.09 * a, 4.58 - 1.33 * zoom, 7.3 - zoom);
     cam.lookAt(0, 0.5 + 1.14 * zoom, -0.72 - 3.28 * zoom);
-    dealer.rotation.z = a * 0.028;
-    rim.intensity = 34 + a * 4;
+    const still = opt["Reduced motion"];
+    const phase = still ? 0 : (t % 5000) / 5000;
+    const breath = Math.sin(phase * Math.PI * 2);
+    const glance =
+      smooth((phase - 0.13) / 0.08) - smooth((phase - 0.33) / 0.09);
+    const tilt = smooth((phase - 0.53) / 0.11) - smooth((phase - 0.79) / 0.14);
+    const blink = Math.max(
+      0,
+      1 - Math.abs(phase - 0.24) / 0.029,
+      1 - Math.abs(phase - 0.82) / 0.024,
+    );
+    const recoil = still ? 0 : kick;
+    head.position.set(
+      0.06 * breath,
+      1.42 + 0.06 * breath + 0.09 * recoil,
+      -0.5 * recoil,
+    );
+    head.rotation.set(
+      0.04 * breath - 0.5 * recoil,
+      -0.21 * glance + 0.12 * tilt,
+      0.17 * tilt - 0.06 * glance + 0.22 * recoil,
+    );
+    chest.scale.y = 1.1 + 0.045 * breath;
+    eyes.forEach((eye, i) => {
+      eye.position.x = (i ? 1 : -1) * 0.31 - 0.043 * glance + 0.023 * tilt;
+      eye.scale.y = 0.098 * Math.max(0.015, 1 - blink - 1.7 * recoil);
+    });
+    rim.intensity = 30 + breath * 3;
     gun.position.set(
       0.43 * lift,
       2.04 * lift + 0.1 * kick,
@@ -437,7 +492,7 @@ export function create() {
     }
     burst.visible = fired && raised && elapsed >= 0 && elapsed < 100;
     glow.intensity = burst.visible ? 25 : 0;
-    dealer.rotation.x = -kick * 0.38;
+    dealer.rotation.x = -recoil * 0.24;
     r.render(s, cam);
     canvas.dataset.rendered = "true";
   });

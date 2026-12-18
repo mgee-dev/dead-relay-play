@@ -2,13 +2,41 @@ export function createMotion() {
   const root = document.querySelector("#scene");
   const canvas = document.createElement("canvas"),
     ctx = canvas.getContext("2d");
-  const sheet = new Image();
+  const sheet = new Image(),
+    idle = new Image();
+  idle.src = new URL("./assets/idle.webp", import.meta.url).href;
+  let paused = false,
+    reduced = false,
+    slow = false;
+  // Only repaint the robot's part of the table between turns.
+  function idleFrame() {
+    if (document.hidden || paused || reduced || !loaded || !idle.naturalWidth)
+      return;
+    const i = Math.floor((performance.now() * 60) / 5000) % 60;
+    ctx.drawImage(
+      idle,
+      (i % 10) * 224,
+      Math.floor(i / 10) * 210,
+      224,
+      210,
+      150,
+      0,
+      224,
+      210,
+    );
+  }
+  let loop;
+  function schedule() {
+    clearInterval(loop);
+    if (!reduced) loop = setInterval(idleFrame, slow ? 166 : 83);
+  }
+  schedule();
   const short = new Image();
   let cut = false;
   short.onload = () => {
     if (cut) paint(frame);
   };
-  short.src = new URL("./assets/short.webp", import.meta.url).href;
+  short.src = new URL("./assets/short.webp?v=room1", import.meta.url).href;
   root.replaceChildren(canvas);
   root.classList.add("motion");
   let timers = [],
@@ -41,7 +69,7 @@ export function createMotion() {
     canvas.dataset.rendered = "true";
   };
   sheet.onerror = () => root.classList.add("fallback");
-  sheet.src = new URL("./assets/motion.webp?v=lift3", import.meta.url).href;
+  sheet.src = new URL("./assets/motion.webp?v=room1", import.meta.url).href;
   function reset() {
     timers.forEach(clearTimeout);
     timers = [];
@@ -52,6 +80,12 @@ export function createMotion() {
   }
   return {
     update(o, g) {
+      if (reduced !== o["Reduced motion"] || slow !== o["Low performance"]) {
+        reduced = o["Reduced motion"];
+        slow = o["Low performance"];
+        schedule();
+        if (reduced) paint(frame);
+      }
       if (cut !== (g?.mult === 2)) {
         cut = g?.mult === 2;
         paint(frame);
@@ -61,6 +95,7 @@ export function createMotion() {
       return null;
     },
     beginPulse(lift, away) {
+      paused = true;
       reset();
       raised = lift;
       if (lift) sequence(1, 10, 60, 61);
@@ -79,6 +114,7 @@ export function createMotion() {
     settle() {
       reset();
       paint(0);
+      paused = false;
     },
   };
 }

@@ -1,4 +1,4 @@
-import { createMotion } from "./motion.js?v=items1";
+import { createMotion } from "./motion.js?v=room1";
 import { start, act, bot } from "./game.js?v=items2";
 import { help, turnPanel } from "./turn.js?v=items2";
 import { audio, sound } from "./audio.js";
@@ -42,6 +42,12 @@ function apply() {
     /* Storage may be blocked. */
   }
   scene?.update(o, game);
+  const room = $("#scene");
+  room.classList.toggle(
+    "critical",
+    !!game && game.phase === "play" && game.players.some((p) => p.hp <= 2),
+  );
+  room.classList.toggle("dust", !o["Low performance"] && !o["Reduced motion"]);
   showCuffs(game);
 }
 apply();
@@ -55,7 +61,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=items1")
+  import("./scene.js?v=room1")
     .then((m) => {
       scene = m.create();
       apply();
