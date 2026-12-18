@@ -16,8 +16,52 @@ const tools = [
   "Handsaw",
   "Repair Pack",
 ];
-function drawItem(random = rand) {
-  return random(20) === 0 ? "Unstable Battery" : tools[random(tools.length)];
+function drawItem(random = rand, held = [], recent = []) {
+  if (!held.includes("Unstable Battery") && random(20) === 0)
+    return "Unstable Battery";
+  const pool = tools.filter((item) => !held.includes(item));
+  const fresh = pool.filter((item) => !recent.includes(item));
+  const choices = fresh.length ? fresh : pool;
+  return choices[random(choices.length)];
+}
+
+// Compare whole sets, so reordering the same items never counts as a new deal.
+const starters = tools.filter((item) => item !== "Repair Pack");
+const historyKey = "dead-relay.openings.v1";
+let openings = {};
+try {
+  openings = JSON.parse(localStorage.getItem(historyKey)) || {};
+} catch {
+  /* Keep in-memory history if storage is unavailable. */
+}
+
+function openingHand(count, seat, dealt) {
+  if (!count) return [];
+  const key = seat + "-" + count;
+  const recent = openings[key] ?? (count === 2 ? ["Handsaw|Spyglass"] : []);
+  const previous = recent[0]?.split("|") ?? [];
+  const choices = [];
+  function collect(from, hand) {
+    if (hand.length === count) {
+      const id = [...hand].sort().join("|");
+      if (recent.includes(id) || dealt.has(id)) return;
+      choices.push({
+        hand,
+        id,
+        overlap: hand.filter((x) => previous.includes(x)).length,
+      });
+      return;
+    }
+    for (let i = from; i < starters.length; i++)
+      collect(i + 1, [...hand, starters[i]]);
+  }
+  collect(0, []);
+  const min = Math.min(...choices.map((c) => c.overlap));
+  const best = choices.filter((c) => c.overlap === min);
+  const { hand, id } = best[rand(best.length)];
+  openings[key] = [id, ...recent].slice(0, 4);
+  dealt.add(id);
+  return hand;
 }
 const living = (r) => r.players.filter((p) => p.hp > 0);
 function note(r, msg) {
@@ -31,13 +75,28 @@ function deal(r) {
     const j = rand(i + 1);
     [r.pulses[i], r.pulses[j]] = [r.pulses[j], r.pulses[i]];
   }
-  for (const p of living(r)) {
-    const first = r.round === 1;
-    const count = first
-      ? (r.startItems ?? 2)
-      : (r.refill ?? Math.min(3, r.round));
-    for (let i = 0; i < count && p.hand.length < 4; i++)
-      p.hand.push(first && i < 2 ? ["Spyglass", "Handsaw"][i] : drawItem());
+  if (r.round === 1) {
+    const dealt = new Set();
+    for (const p of living(r)) {
+      p.hand = openingHand(r.startItems ?? 2, p.id, dealt);
+      p.recent = [...p.hand];
+    }
+    try {
+      localStorage.setItem(historyKey, JSON.stringify(openings));
+    } catch {
+      /* Session only. */
+    }
+  } else {
+    for (const p of living(r)) {
+      const count = r.refill ?? Math.min(3, r.round);
+      const added = [];
+      for (let i = 0; i < count && p.hand.length < 4; i++) {
+        const item = drawItem(rand, p.hand, p.recent);
+        p.hand.push(item);
+        added.push(item);
+      }
+      if (added.length) p.recent = added;
+    }
   }
   note(r, "Round " + r.round + " · " + n + " new pulses");
 }

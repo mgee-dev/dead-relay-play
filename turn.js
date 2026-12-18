@@ -1,4 +1,4 @@
-import { canChain } from "./game.js?v=custom1";
+import { canChain } from "./game.js?v=deal1";
 const items = {
   "Repair Pack": ["Restore 1 HP", "M3 7h18v14H3z M8 7V3h8v4 M12 10v8m-4-4h8"],
   "Unstable Battery": [
