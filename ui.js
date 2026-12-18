@@ -1,4 +1,4 @@
-import { room, guestView, readView, validCode } from "./online.js";
+import { room, guestView, readView, validCode } from "./online.js?v=relay1";
 import { createMotion } from "./motion.js?v=grab1";
 import { grab } from "./grab.js";
 import { start, act, bot } from "./game.js?v=limits1";
@@ -251,8 +251,10 @@ function onlineMenu() {
   popup(
     "Online 1v1",
     "<p>Play a friend on a second device. The host runs the match. Keep both tabs open and awake.</p>" +
-      btn("host", "Host game", "hot") +
-      '<form id="join"><label>Room code<input id="code" maxlength="12" autocorrect="off" autocapitalize="characters" autocomplete="off" spellcheck="false" required placeholder="8 characters"></label><button>Join game</button><p role="alert"></p></form>' +
+      btn("host", "Host direct", "hot") +
+      btn("relay", "Host with relay") +
+      '<p class="privacy">If direct play fails, use the relay. It sends encrypted game messages through ppng.io over HTTPS.</p>' +
+      '<form id="join"><label>Room code<input id="code" maxlength="18" autocorrect="off" autocapitalize="characters" autocomplete="off" spellcheck="false" required placeholder="8 or 12 characters"></label><button>Join game</button><p role="alert"></p></form>' +
       '<p class="privacy">Share the code only with someone you trust. PeerJS Cloud helps you connect. Direct play may reveal your IP address to the other player. Some networks block it.</p>',
   );
   $("#join").onsubmit = (e) => {
@@ -260,8 +262,8 @@ function onlineMenu() {
     const code = $("#code").value.toUpperCase().replace(/[\s-]/g, "");
     if (!validCode(code))
       return ($("#join p").textContent =
-        "Enter the eight characters shown on the host’s screen.");
-    connectRoom(code);
+        "Enter the 8 or 12 characters shown on the host’s screen.");
+    connectRoom(code, code.length === 12);
   };
 }
 function lobby(title, content) {
@@ -286,71 +288,81 @@ function disconnect() {
     ? "Local · Lite"
     : "Local play";
 }
-function connectRoom(code) {
-  lobby(code ? "Joining room" : "Opening room", "<p>Connecting to PeerJS…</p>");
-  const session = room(code, {
-    ready(key) {
-      lobby(
-        "Room ready",
-        '<p>On the other device, open Online 1v1 and enter this code.</p><div id="roomCode">' +
-          key +
-          "</div>" +
-          btn("copy", "Copy code") +
-          '<p role="status">Waiting for your friend… Keep this tab open.</p>',
-      );
-    },
-    connected() {
-      $("#status").textContent = code ? "Online · Guest" : "Online · Host";
-      if (!code) {
-        modal.close();
-        restart();
-      } else lobby("Connected", "<p>Waiting for the host…</p>");
-    },
-    error(reason) {
-      queue.finally(() => {
-        if (link !== session) return;
-        disconnect();
-        menu();
-        popup(
-          "Room closed",
-          "<p>" + reason + "</p>" + btn("online", "Try again", "hot"),
+function connectRoom(code, relay = false) {
+  lobby(
+    code ? "Joining room" : "Opening room",
+    relay
+      ? "<p>Connecting through the HTTPS relay…</p>"
+      : "<p>Connecting to PeerJS…</p>",
+  );
+  const session = room(
+    code,
+    {
+      ready(key) {
+        lobby(
+          relay ? "Relay ready" : "Room ready",
+          '<p>On the other device, open Online 1v1 and enter this code.</p><div id="roomCode">' +
+            (relay ? key.match(/.{4}/g).join(" ") : key) +
+            "</div>" +
+            btn("copy", "Copy code") +
+            '<p role="status">Waiting for your friend… Keep this tab open.</p>',
         );
-      });
-    },
-    message(msg) {
-      if (link !== session) return;
-      if (msg.type === "state" && !session.host) {
-        if (!Number.isSafeInteger(msg.rev) || msg.rev <= revision) return;
-        const next = readView(msg.view);
-        enqueue(async () => {
-          revision = msg.rev;
-          pending = false;
+      },
+      connected() {
+        $("#status").textContent =
+          (relay ? "Relay" : "Online") + (code ? " · Guest" : " · Host");
+        if (!code) {
           modal.close();
-          match = next;
-          if (msg.start) game = null;
-          await resolveTurn();
+          restart();
+        } else lobby("Connected", "<p>Waiting for the host…</p>");
+      },
+      error(reason) {
+        queue.finally(() => {
+          if (link !== session) return;
+          disconnect();
+          menu();
+          popup(
+            "Room closed",
+            "<p>" + reason + "</p>" + btn("online", "Try again", "hot"),
+          );
         });
-      } else if (msg.type === "move" && session.host) {
-        enqueue(() => {
-          if (
-            msg.rev !== revision ||
-            match.turn !== "two" ||
-            match.phase !== "play"
-          )
-            return;
-          if (
-            typeof msg.action !== "string" ||
-            !act(match, match.players[1], msg.action, msg.target)
-          ) {
+      },
+      message(msg) {
+        if (link !== session) return;
+        if (msg.type === "state" && !session.host) {
+          if (!Number.isSafeInteger(msg.rev) || msg.rev <= revision) return;
+          const next = readView(msg.view);
+          enqueue(async () => {
+            revision = msg.rev;
+            pending = false;
+            modal.close();
+            match = next;
+            if (msg.start) game = null;
+            await resolveTurn();
+          });
+        } else if (msg.type === "move" && session.host) {
+          enqueue(() => {
+            if (
+              msg.rev !== revision ||
+              match.turn !== "two" ||
+              match.phase !== "play"
+            )
+              return;
+            if (
+              typeof msg.action !== "string" ||
+              !act(match, match.players[1], msg.action, msg.target)
+            ) {
+              publishState(false);
+              return;
+            }
             publishState(false);
-            return;
-          }
-          publishState(false);
-          return resolveTurn();
-        });
-      }
+            return resolveTurn();
+          });
+        }
+      },
     },
-  });
+    relay,
+  );
   link = session;
 }
 function enqueue(work) {
@@ -461,11 +473,11 @@ function matchOptions(shared) {
   );
 }
 function entry(op) {
-  const hosting = op === "host";
+  const hosting = op === "host" || op === "relay";
   const shared = op === "shared" || hosting;
   if (hosting)
     popup(
-      "Host game",
+      op === "relay" ? "Host with relay" : "Host game",
       "<p>Choose the rules, then share your room code.</p><form>" +
         matchOptions(true)
           .replace("Player 1", "Host")
@@ -536,7 +548,7 @@ function entry(op) {
       ],
     };
     modal.close();
-    if (hosting) return connectRoom("");
+    if (hosting) return connectRoom("", op === "relay");
     restart();
   };
 }
@@ -715,7 +727,7 @@ document.onclick = async (e) => {
   const { op, id } = b.dataset;
   if (!op) return;
   if (op === "online") return onlineMenu();
-  if (op === "host") return entry(op);
+  if (op === "host" || op === "relay") return entry(op);
   if (op === "cancel") return menu();
   if (op === "copy") {
     try {

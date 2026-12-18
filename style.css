@@ -1372,3 +1372,38 @@ dialog:has(.rules) form > .hot {
     --board: max(190px, calc(100dvh - 503px));
   }
 }
+[data-op="relay"] {
+  margin-top: 9px;
+  border-color: #71c7aa;
+  color: #a6f4d7;
+}
+.lobby #roomCode {
+  font-size: clamp(18px, 5vw, 31px);
+  letter-spacing: 0.05em;
+}
+dialog:has(#join) {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+dialog:has(#join) h2 {
+  transform: none;
+  width: 100%;
+  padding-right: 46px;
+  font-size: clamp(24px, 6vw, 32px);
+}
+#join input {
+  min-width: 0;
+}
+@media (max-width: 480px) {
+  dialog:has(#join) {
+    padding: 14px;
+    font-size: 14px;
+  }
+  #join label {
+    display: grid;
+    gap: 8px;
+  }
+  #join input {
+    width: 100%;
+  }
+}

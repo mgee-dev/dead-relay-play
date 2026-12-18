@@ -1,3 +1,4 @@
+import { relayRoom } from "./relay.js";
 import { tools } from "./game.js?v=limits1";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -11,7 +12,7 @@ const names = ["Host", "Guest"];
 const ids = ["one", "two"];
 const items = [...tools, "Unstable Battery"];
 export const validCode = (s) =>
-  s.length === 8 && [...s].every((c) => alphabet.includes(c));
+  [8, 12].includes(s.length) && [...s].every((c) => alphabet.includes(c));
 
 // Send only the guest's view. Never send pulse order or the host's hand or peek.
 export function guestView(r) {
@@ -115,7 +116,8 @@ export function readView(v) {
   };
 }
 
-export function room(code, callbacks) {
+export function room(code, callbacks, relay = false) {
+  if (relay) return relayRoom(code || token(12), !code, callbacks);
   const host = !code;
   code ||= token(8);
   let peer,
@@ -154,15 +156,15 @@ export function room(code, callbacks) {
     timeout = setTimeout(
       () =>
         end(
-          "Could not connect directly. Check the code or try another Wi-Fi network.",
+          "Direct play timed out. Ask the host to choose Host with relay and share the new 12-character code.",
         ),
       22000,
     );
     c.on("close", () =>
-      end("The other player disconnected. This room has closed."),
+      end("The direct connection closed. Try Host with relay for a new room."),
     );
     c.on("error", () =>
-      end("Connection lost. Try another network or create a new room."),
+      end("Direct connection failed. Try Host with relay instead."),
     );
     c.on("data", (raw) => {
       if (closed) return;
@@ -199,12 +201,21 @@ export function room(code, callbacks) {
     if (closed) return;
     if (!window.RTCPeerConnection)
       return end(
-        "This browser does not support direct play. Try Safari or Chrome.",
+        "This browser lacks direct play. Try Host with relay instead.",
       );
     // Explicit STUN-only configuration. No paid TURN relay or API key.
     peer = new window.Peer(prefix + (host ? code : token(20)), {
       secure: true,
-      config: { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] },
+      config: {
+        iceServers: [
+          {
+            urls: [
+              "stun:stun.l.google.com:19302",
+              "stun:stun.cloudflare.com:3478",
+            ],
+          },
+        ],
+      },
     });
     peer.on("open", () => {
       if (closed) return;
