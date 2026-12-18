@@ -511,6 +511,22 @@ export function create() {
       removeEventListener("resize", resize);
       r.dispose();
     },
+    pickup(name) {
+      const model = models[name];
+      if (!model?.visible) return null;
+      const point = model.position.clone();
+      point.y = 0.16;
+      point.project(cam);
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: rect.left + ((1 + point.x) * rect.width) / 2,
+        y: rect.top + ((1 - point.y) * rect.height) / 2,
+        size: rect.height * 0.218,
+        hide: () => {
+          model.visible = false;
+        },
+      };
+    },
     inspect(x, y) {
       const rect = canvas.getBoundingClientRect();
       const ray = new T.Raycaster();

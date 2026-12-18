@@ -1,4 +1,5 @@
-import { createMotion } from "./motion.js?v=room1";
+import { createMotion } from "./motion.js?v=grab1";
+import { grab } from "./grab.js";
 import { start, act, bot } from "./game.js?v=limits1";
 import { help, turnPanel } from "./turn.js?v=limits1";
 import { audio, sound } from "./audio.js";
@@ -61,7 +62,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=tablet1")
+  import("./scene.js?v=grab1")
     .then((m) => {
       scene = m.create();
       apply();
@@ -132,10 +133,11 @@ async function showItem(item) {
   $("output").textContent = "";
   const { name, actor, change } = item;
   const saw = name === "Handsaw";
-  const table = saw || name === "Handcuff";
+  const playerItem = game.turn === game.you && !o["Reduced motion"];
+  const table = saw || name === "Handcuff" || playerItem;
   const top = scrollY;
   if (table && innerWidth <= 900 && !o["Reduced motion"]) window.scrollTo(0, 0);
-  screen.className = "resolving item-use";
+  screen.className = "resolving";
   screen.dataset.item = name;
   const label = document.createElement("strong");
   label.textContent =
@@ -146,6 +148,22 @@ async function showItem(item) {
   const image = new Image();
   image.alt = "";
   image.src = icon(name);
+  if (playerItem) {
+    const source = scene?.pickup(name);
+    if (source) {
+      const end = await grab(screen, source, image);
+      if (end) {
+        image.style.left = label.style.left = end.x + "px";
+        image.style.top = end.y + "px";
+        label.style.top =
+          Math.min(
+            innerHeight - 48,
+            end.y + Math.min(135, innerHeight * 0.16),
+          ) + "px";
+      }
+    }
+  }
+  screen.className = "resolving item-use";
   screen.append(image, label);
   if (saw && !o["Reduced motion"]) {
     const rect = $("#scene canvas")?.getBoundingClientRect();

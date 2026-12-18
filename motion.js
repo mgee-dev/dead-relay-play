@@ -37,8 +37,16 @@ export function createMotion() {
     if (cut) paint(frame);
   };
   short.src = new URL("./assets/short.webp?v=room1", import.meta.url).href;
-  root.replaceChildren(canvas);
+  const props = document.createElement("div");
+  props.className = "table-props";
+  root.replaceChildren(canvas, props);
   root.classList.add("motion");
+  const syncProps = () => {
+    props.style.width = canvas.offsetWidth + "px";
+    props.style.height = canvas.offsetHeight + "px";
+  };
+  const observer = new ResizeObserver(syncProps);
+  observer.observe(canvas);
   let timers = [],
     frame = 0,
     raised = false,
@@ -80,6 +88,19 @@ export function createMotion() {
   }
   return {
     update(o, g) {
+      props.replaceChildren();
+      if (g?.phase === "play" && !g.covered) {
+        [...new Set(g.hand)].forEach((name, i) => {
+          const img = new Image();
+          img.alt = "";
+          img.dataset.name = name;
+          img.src =
+            "./assets/" + name.toLowerCase().replaceAll(" ", "-") + ".png";
+          img.style.left = (i % 2 ? 24 : 76) + "%";
+          img.style.top = (i < 2 ? 65 : 53) + "%";
+          props.append(img);
+        });
+      }
       if (reduced !== o["Reduced motion"] || slow !== o["Low performance"]) {
         reduced = o["Reduced motion"];
         slow = o["Low performance"];
@@ -91,10 +112,28 @@ export function createMotion() {
         paint(frame);
       }
     },
-    inspect() {
-      return null;
+    pickup(name) {
+      const img = props.querySelector('[data-name="' + name + '"]');
+      if (!img) return null;
+      const rect = img.getBoundingClientRect();
+      return {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+        size: rect.width,
+        hide: () => img.remove(),
+      };
+    },
+    inspect(x, y) {
+      const img = [...props.children].find((el) => {
+        const rect = el.getBoundingClientRect();
+        return (
+          x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+        );
+      });
+      return img ? { name: img.dataset.name, src: img.src } : null;
     },
     beginPulse(lift, away) {
+      props.hidden = true;
       paused = true;
       reset();
       raised = lift;
@@ -112,6 +151,7 @@ export function createMotion() {
       sequence(11, 7, 250, 70);
     },
     settle() {
+      props.hidden = false;
       reset();
       paint(0);
       paused = false;
