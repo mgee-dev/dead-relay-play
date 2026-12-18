@@ -1202,3 +1202,98 @@ body:not(.still) #scene.critical::before {
     min-height: 48px;
   }
 }
+
+dialog:has(.rules) {
+  width: min(500px, 95vw);
+  max-height: 92dvh;
+  padding: 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+dialog:has(.rules) h2 {
+  width: 100%;
+  transform: none;
+  font-size: 32px;
+  margin: 0 0 8px;
+  padding-right: 56px;
+}
+dialog:has(.rules) p {
+  margin: 6px 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+dialog:has(.rules) label {
+  margin: 5px 0;
+  gap: 8px;
+}
+.rules {
+  min-width: 0;
+  margin: 14px 0;
+  padding: 5px 12px 8px;
+  border: 1px solid #66533b;
+  background: #1a1713;
+}
+.rules legend {
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: #ffd187;
+  font-size: 14px;
+  padding: 0 6px;
+}
+.rules select {
+  width: 46%;
+  min-height: 44px;
+  padding: 6px;
+  background: #25231f;
+  color: #f7eedb;
+  color-scheme: dark;
+  border: 1px solid #645c50;
+  border-radius: 4px;
+  font: 16px monospace;
+}
+.rules #preset {
+  color: #9aefcc;
+  border-color: #488869;
+}
+dialog:has(.rules) form > .hot {
+  min-height: 48px;
+  text-align: center;
+}
+@media (min-width: 720px) and (max-height: 760px) {
+  dialog:has(.rules) {
+    width: min(750px, 96vw);
+  }
+  dialog:has(.rules) form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 18px;
+  }
+  .rules,
+  dialog:has(.rules) form > .hot {
+    grid-column: 1/-1;
+  }
+  .rules {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 18px;
+    margin: 4px 0;
+  }
+  .rules p {
+    grid-column: 1/-1;
+  }
+  .rules label {
+    font-size: 13px;
+  }
+}
+@media (max-width: 460px) {
+  .rules {
+    padding-inline: 7px;
+  }
+  .rules label {
+    font-size: 13px;
+  }
+  .rules select {
+    width: 50%;
+    padding-inline: 2px;
+  }
+}

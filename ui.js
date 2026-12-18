@@ -1,6 +1,6 @@
 import { createMotion } from "./motion.js?v=room1";
-import { start, act, bot } from "./game.js?v=items2";
-import { help, turnPanel } from "./turn.js?v=items2";
+import { start, act, bot } from "./game.js?v=custom1";
+import { help, turnPanel } from "./turn.js?v=custom1";
 import { audio, sound } from "./audio.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -242,6 +242,61 @@ function popup(title, body) {
   modal.showModal();
 }
 
+const presets = {
+  Classic: [6, 2, "auto", "auto"],
+  "Quick match": [3, 1, 1, 4],
+  "Full kit": [8, 4, 4, 8],
+  "No items": [6, 0, 0, "auto"],
+};
+function matchOptions(shared) {
+  function select(id, label, choices) {
+    return (
+      "<label>" +
+      label +
+      '<select id="' +
+      id +
+      '">' +
+      choices
+        .map((v) => {
+          const [value, text] = Array.isArray(v) ? v : [v, v];
+          return '<option value="' + value + '">' + text + "</option>";
+        })
+        .join("") +
+      "</select></label>"
+    );
+  }
+  const counts = [0, 1, 2, 3, 4];
+  return (
+    '<fieldset class="rules"><legend>Custom match</legend>' +
+    select("preset", "Preset", [...Object.keys(presets), "Custom"]) +
+    select(
+      "health",
+      "Starting HP",
+      Array.from({ length: 12 }, (_, i) => i + 1),
+    ) +
+    select("initial", "Starting items", counts) +
+    select("refill", "Items per new round", [
+      ["auto", "Auto · 2 to 3"],
+      ...counts,
+    ]) +
+    select("size", "Pulses per round", [
+      ["auto", "Auto · 4 to 8"],
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+    ]) +
+    select("starter", "First turn", [
+      ["random", "Random"],
+      ["one", shared ? "Player 1" : "You"],
+      ["two", shared ? "Player 2" : "Computer"],
+    ]) +
+    "<p>Both players use the same rules. Unused items carry over, up to four per player.</p></fieldset>"
+  );
+}
 function entry(op) {
   const shared = op === "shared";
   popup(
@@ -249,15 +304,28 @@ function entry(op) {
     "<p>" +
       (shared
         ? "Two players, one screen. Pass the device when the name changes."
-        : "Play against the computer. You go first.") +
+        : "Play against the computer.") +
       "</p><form><label>" +
       (shared ? "Player 1" : "Nickname") +
       '<input id="first" required maxlength="16" value="Player 1"></label>' +
       (shared
         ? '<label>Player 2<input id="second" required maxlength="16" value="Player 2"></label>'
         : "") +
+      matchOptions(shared) +
       '<button class="hot">Start game</button></form>',
   );
+  const fields = ["health", "initial", "refill", "size"];
+  function loadPreset() {
+    const values = presets[$("#preset").value];
+    if (!values) return;
+    fields.forEach((id, i) => ($("#" + id).value = values[i]));
+    $("#starter").value = shared ? "random" : "one";
+  }
+  loadPreset();
+  $(".rules").onchange = (e) => {
+    if (e.target.id === "preset") loadPreset();
+    else $("#preset").value = "Custom";
+  };
   $("form").onsubmit = (e) => {
     e.preventDefault();
     const a = $("#first").value.trim(),
@@ -275,7 +343,11 @@ function entry(op) {
       return;
     }
     match = {
-      max: 6,
+      max: Number($("#health").value),
+      startItems: Number($("#initial").value),
+      refill: $("#refill").value === "auto" ? null : Number($("#refill").value),
+      roundSize: $("#size").value === "auto" ? null : Number($("#size").value),
+      firstTurn: $("#starter").value,
       shared,
       players: [
         { id: "one", name: a, ai: false },

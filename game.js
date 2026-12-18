@@ -25,21 +25,21 @@ function note(r, msg) {
 }
 function deal(r) {
   r.round++;
-  const n = Math.min(8, r.round + 3);
+  const n = r.roundSize ?? Math.min(8, r.round + 3);
   r.pulses = Array.from({ length: n }, (_, i) => i < Math.ceil(n / 2));
   for (let i = n - 1; i; i--) {
     const j = rand(i + 1);
     [r.pulses[i], r.pulses[j]] = [r.pulses[j], r.pulses[i]];
   }
   for (const p of living(r)) {
-    if (r.round === 1) {
-      p.hand.push("Spyglass", "Handsaw");
-      continue;
-    }
-    for (let i = 0; i < Math.min(3, r.round) && p.hand.length < 4; i++)
-      p.hand.push(drawItem());
+    const first = r.round === 1;
+    const count = first
+      ? (r.startItems ?? 2)
+      : (r.refill ?? Math.min(3, r.round));
+    for (let i = 0; i < count && p.hand.length < 4; i++)
+      p.hand.push(first && i < 2 ? ["Spyglass", "Handsaw"][i] : drawItem());
   }
-  note(r, "Round " + r.round + " · New pulses and items");
+  note(r, "Round " + r.round + " · " + n + " new pulses");
 }
 function start(r) {
   Object.assign(r, {
@@ -57,7 +57,12 @@ function start(r) {
     Object.assign(p, { hp: r.max, hand: [], shield: false, peek: null });
   const humans = r.players.filter((p) => !p.ai);
   r.turn =
-    humans.length === 1 ? humans[0].id : r.players[rand(r.players.length)].id;
+    r.firstTurn === "random"
+      ? r.players[rand(r.players.length)].id
+      : (r.firstTurn ??
+        (humans.length === 1
+          ? humans[0].id
+          : r.players[rand(r.players.length)].id));
   deal(r);
 }
 function next(r, id) {
@@ -70,7 +75,10 @@ function next(r, id) {
 export function canChain(r, peek, action) {
   if (!r.used) return true;
   if (r.mult !== 1) return false;
-  if (r.inverted || ["Repair Pack", "Unstable Battery", "Shield"].includes(r.used))
+  if (
+    r.inverted ||
+    ["Repair Pack", "Unstable Battery", "Shield"].includes(r.used)
+  )
     return action === "Handsaw";
   return (
     peek != null && (action === "Inverter" || (action === "Handsaw" && peek))
