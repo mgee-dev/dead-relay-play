@@ -1,6 +1,6 @@
 import { createMotion } from "./motion.js?v=room1";
-import { start, act, bot } from "./game.js?v=combo1";
-import { help, turnPanel } from "./turn.js?v=combo1";
+import { start, act, bot } from "./game.js?v=ai1";
+import { help, turnPanel } from "./turn.js?v=ai1";
 import { audio, sound } from "./audio.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -310,7 +310,7 @@ function entry(op) {
       '<input id="first" required maxlength="16" value="Player 1"></label>' +
       (shared
         ? '<label>Player 2<input id="second" required maxlength="16" value="Player 2"></label>'
-        : "") +
+        : '<label>AI difficulty<select id="difficulty"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></label>') +
       matchOptions(shared) +
       '<button class="hot">Start game</button></form>',
   );
@@ -343,6 +343,7 @@ function entry(op) {
       return;
     }
     match = {
+      difficulty: shared ? null : $("#difficulty").value,
       max: Number($("#health").value),
       startItems: Number($("#initial").value),
       refill: $("#refill").value === "auto" ? null : Number($("#refill").value),
@@ -447,6 +448,7 @@ function draw(g) {
         (x.id === g.turn ? "active" : "") +
         '"><button disabled>' +
         x.name +
+        (g.difficulty && x !== me ? " · " + g.difficulty : "") +
         (x === me && !end ? " (you)" : "") +
         (g.skip && x.id !== g.turn
           ? '<b class="status"><img alt="" src="' +
@@ -574,7 +576,7 @@ document.onclick = async (e) => {
         Object.entries(help)
           .map(([a, v]) => "<p><em>" + a + "</em> · " + v + "</p>")
           .join("") +
-        "<p>Singleplayer is against a computer. Pass & Play uses one device. Reloading ends the match.</p>",
+        "<p>In Singleplayer, Easy sometimes guesses and plays one item at most. Medium uses the pulse counts and basic combinations. Hard plans around health, shields and item combinations. Pass & Play uses one device. Reloading ends the match.</p>",
     );
 
   if (op === "pick")

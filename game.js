@@ -266,10 +266,54 @@ function finishTurn(r, p, repeat) {
   if (!r.pulses.length) deal(r);
   return true;
 }
-function bot(r, p) {
+function bot(r, p, random = rand) {
   const foes = living(r)
     .filter((x) => x !== p)
     .sort((a, b) => a.hp - b.hp);
+  const foe = foes[0];
+  const use = (item) => act(r, p, item, foe.id);
+  // Count public totals without inspecting the order of the queue.
+  const total = r.pulses.length;
+  const danger = r.pulses.filter(Boolean).length;
+  const risk =
+    p.peek == null
+      ? (r.inverted ? total - danger : danger) / total
+      : Number(p.peek);
+  const route = (send) => act(r, p, "Route", send ? foe.id : p.id);
+  if (r.difficulty === "Easy") {
+    if (!r.used.length && random(2) === 0) {
+      for (const item of ["Repair Pack", "Shield", "Spyglass"])
+        if (use(item)) return;
+    }
+    const guess = risk > 0 && risk < 1 && random(3) === 0;
+    return route(guess ? random(2) === 1 : risk >= 0.5);
+  }
+  if (r.difficulty === "Hard") {
+    const uncertain = risk > 0 && risk < 1;
+    if (uncertain && use("Spyglass")) return;
+    if (risk === 1 && !foe.shield) {
+      if (foe.hp <= r.mult) return route(true);
+      if (foe.hp === 2 && use("Handsaw")) return;
+    }
+    if (use("Repair Pack")) return;
+    if (risk === 0) return route(false);
+    if (use("Steal")) return;
+    if (p.hp <= 2 && use("Shield")) return;
+    if (p.hp > 1 && r.max - p.hp >= 2 && use("Unstable Battery")) return;
+    if (risk >= 0.5) {
+      if (use("Handcuff")) return;
+      if (!foe.shield && use("Handsaw")) return;
+      if (!r.skip && use("Shield")) return;
+      return route(true);
+    }
+    if (use("Shield")) return;
+    if (use("Inverter")) return;
+    if (!p.shield && p.hp === 1) {
+      if (use("Discard")) return;
+      return route(true);
+    }
+    return route(false);
+  }
   if (
     r.used.length &&
     p.peek === true &&
@@ -289,18 +333,6 @@ function bot(r, p) {
       "Inverter",
     ])
       if (act(r, p, a, foes[0].id)) return;
-  if (
-    r.used.length === 1 &&
-    ["Steal", "Repair Pack", "Unstable Battery"].includes(r.used[0])
-  ) {
-    for (const item of ["Shield", "Spyglass"]) {
-      if (act(r, p, item, foes[0].id)) return;
-    }
-  }
-  const danger = r.pulses.filter(Boolean).length;
-  const bad =
-    p.peek ??
-    (r.inverted ? r.pulses.length - danger : danger) * 2 >= r.pulses.length;
-  act(r, p, "Route", bad ? foes[0].id : p.id);
+  route(risk >= 0.5);
 }
 export { start, act, bot, tools, note, drawItem };
