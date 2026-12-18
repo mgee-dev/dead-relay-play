@@ -109,7 +109,7 @@ function start(r) {
     log: [],
     inverted: false,
     item: null,
-    used: false,
+    used: [],
     mult: 1,
     skip: false,
     last: null,
@@ -134,16 +134,13 @@ function next(r, id) {
   return r.players[i].id;
 }
 export function canChain(r, peek, action) {
-  if (!r.used) return true;
-  if (r.mult !== 1) return false;
-  if (
-    r.inverted ||
-    ["Repair Pack", "Unstable Battery", "Shield"].includes(r.used)
-  )
-    return action === "Handsaw";
-  return (
-    peek != null && (action === "Inverter" || (action === "Handsaw" && peek))
-  );
+  if (r.used.includes(action)) return false;
+  // Commit to the current pulse once it has been modified.
+  if (action === "Discard") return !r.inverted && r.mult === 1;
+  if (action === "Spyglass") return !r.inverted;
+  if (action === "Handsaw") return r.mult === 1 && peek !== false;
+  if (action === "Inverter") return r.mult === 1 && !r.inverted;
+  return true;
 }
 function act(r, p, action, target, random = rand) {
   if (r.phase !== "play" || p.id !== r.turn || !p.hp) return false;
@@ -161,7 +158,7 @@ function act(r, p, action, target, random = rand) {
         p.hp = Math.min(r.max, p.hp + delta);
         r.item = { ...item, change: p.hp - before };
         p.hand.splice(i, 1);
-        r.used = action;
+        r.used.push(action);
         note(
           r,
           p.name +
@@ -206,7 +203,7 @@ function act(r, p, action, target, random = rand) {
     }
     r.item = item;
     p.hand.splice(i, 1);
-    r.used = action;
+    r.used.push(action);
     note(
       r,
       p.name + " used " + action + (action === "Steal" ? " on " + q.name : ""),
@@ -251,7 +248,7 @@ function act(r, p, action, target, random = rand) {
   return true;
 }
 function finishTurn(r, p, repeat) {
-  r.used = false;
+  r.used = [];
   r.inverted = false;
   r.mult = 1;
   if (living(r).length === 1) {
@@ -274,13 +271,13 @@ function bot(r, p) {
     .filter((x) => x !== p)
     .sort((a, b) => a.hp - b.hp);
   if (
-    r.used &&
+    r.used.length &&
     p.peek === true &&
     r.mult === 1 &&
     act(r, p, "Handsaw", foes[0].id)
   )
     return;
-  if (!r.used)
+  if (!r.used.length)
     for (const a of [
       "Repair Pack",
       ...(p.hp > 1 && r.max - p.hp >= 2 ? ["Unstable Battery"] : []),
@@ -292,6 +289,14 @@ function bot(r, p) {
       "Inverter",
     ])
       if (act(r, p, a, foes[0].id)) return;
+  if (
+    r.used.length === 1 &&
+    ["Steal", "Repair Pack", "Unstable Battery"].includes(r.used[0])
+  ) {
+    for (const item of ["Shield", "Spyglass"]) {
+      if (act(r, p, item, foes[0].id)) return;
+    }
+  }
   const danger = r.pulses.filter(Boolean).length;
   const bad =
     p.peek ??

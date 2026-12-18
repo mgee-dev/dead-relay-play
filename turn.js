@@ -1,4 +1,4 @@
-import { canChain } from "./game.js?v=deal2";
+import { canChain } from "./game.js?v=combo1";
 const items = {
   "Repair Pack": ["Restore 1 HP", "M3 7h18v14H3z M8 7V3h8v4 M12 10v8m-4-4h8"],
   "Unstable Battery": [
@@ -30,7 +30,7 @@ const items = {
     "M3 8h18l-5-5 M21 16H3l5 5",
   ],
   Steal: [
-    "Take a random item from a rival",
+    "Take a random item from a rival. You can use it this turn if eligible.",
     "M9 3h12v14h-5 M3 7h12v14H3z M6 14h6m-3-3v6",
   ],
 };
@@ -66,7 +66,7 @@ export function turnPanel(g, me, turn, btn) {
       ? "Send it to a rival. A shield blocks damage."
       : known === false
         ? "Take it yourself to play again. No damage."
-        : !g.used && g.hand.includes("Spyglass")
+        : g.hand.includes("Spyglass") && canChain(g, g.peek, "Spyglass")
           ? "Try the Spyglass first. It shows you the next pulse."
           : "Think it’s Safe? Take it to go again. Otherwise send it to a rival.";
   const title = g.inverted
@@ -87,7 +87,10 @@ export function turnPanel(g, me, turn, btn) {
     html +=
       '<strong class="boost">Handsaw active · 2 damage if Dangerous</strong>';
   if (available.length) {
-    html += '<small>1 · Optional item</small><div class="gear">';
+    html +=
+      "<small>" +
+      (g.used.length ? "Continue combo" : "1 · Optional item") +
+      '</small><div class="gear">';
     for (const a of new Set(available)) {
       const [desc, path] = items[a];
       const count = g.hand.filter((x) => x === a).length;
