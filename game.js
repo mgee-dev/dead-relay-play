@@ -17,11 +17,13 @@ const tools = [
   "Repair Pack",
 ];
 function drawItem(random = rand, held = [], recent = []) {
-  if (!held.includes("Unstable Battery") && random(20) === 0)
-    return "Unstable Battery";
-  const pool = tools.filter((item) => !held.includes(item));
-  const fresh = pool.filter((item) => !recent.includes(item));
-  const choices = fresh.length ? fresh : pool;
+  const battery = "Unstable Battery";
+  if (random(held.includes(battery) ? 60 : 20) === 0) return battery;
+  // One chance for a duplicate, two for a recent item, three for a fresh one.
+  const choices = tools.flatMap((item) => {
+    const weight = held.includes(item) ? 1 : recent.includes(item) ? 2 : 3;
+    return Array(weight).fill(item);
+  });
   return choices[random(choices.length)];
 }
 
