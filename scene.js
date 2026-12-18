@@ -409,10 +409,16 @@ export function create() {
   let opt = {},
     pulse = -2000,
     last = 0;
+  const root = canvas.parentElement;
   function resize() {
-    const w = innerWidth,
-      small = w <= 900,
-      h = small ? Math.min(w * 1.15, innerHeight * 0.58) : innerHeight;
+    const tablet = !!getComputedStyle(root).getPropertyValue("--tablet"),
+      w = tablet ? root.clientWidth : innerWidth,
+      small = tablet || w <= 900,
+      h = tablet
+        ? root.clientHeight
+        : small
+          ? Math.min(w * 1.15, innerHeight * 0.58)
+          : innerHeight;
     r.setPixelRatio(opt["Low performance"] ? 0.46 : opt.Graphics ? 0.82 : 0.62);
     r.setSize(w, h);
     document.body.style.setProperty("--table-height", h + "px");
@@ -422,6 +428,8 @@ export function create() {
     cam.updateProjectionMatrix();
   }
   addEventListener("resize", resize);
+  const observer = new ResizeObserver(resize);
+  observer.observe(root);
   r.setAnimationLoop((t) => {
     if (document.hidden || t - last < (opt["Low performance"] ? 65 : 32))
       return;
@@ -498,6 +506,7 @@ export function create() {
   });
   return {
     dispose() {
+      observer.disconnect();
       r.setAnimationLoop(null);
       removeEventListener("resize", resize);
       r.dispose();

@@ -871,3 +871,334 @@ body:not(.still) #scene.critical::before {
     height: auto;
   }
 }
+
+[data-op="history"] {
+  display: none;
+}
+@media (min-width: 650px) and (max-width: 1366px) and (min-height: 560px) {
+  body {
+    --bar: 54px;
+    --controls: clamp(402px, 44vw, 528px);
+    --gap: clamp(10px, 1.6vw, 24px);
+    font-size: 15px;
+  }
+  header {
+    height: var(--bar);
+    padding: 5px var(--gap);
+    border-bottom: 1px solid #ffffff1c;
+    gap: 14px;
+  }
+  footer,
+  .panel aside {
+    display: none;
+  }
+  button {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  input:not([type]) {
+    font-size: 16px;
+  }
+  dialog {
+    max-height: 86dvh;
+    overflow: auto;
+  }
+  dialog h2 {
+    padding-right: 60px;
+  }
+  #scene,
+  #scene.motion {
+    --tablet: 1;
+    --focus: 50%;
+    --stage: min(
+      calc(100dvh - var(--bar)),
+      calc((100vw - var(--controls) - var(--gap)) * 1.15)
+    );
+    position: fixed;
+    inset: var(--bar) 0 auto auto;
+    width: calc(100vw - var(--controls) - var(--gap));
+    height: var(--stage);
+    top: calc(var(--bar) + (100dvh - var(--bar) - var(--stage)) / 2);
+  }
+  #scene.motion canvas {
+    width: auto;
+    height: 100%;
+    left: 50%;
+    top: 50%;
+  }
+  #scene .cuffs {
+    left: 50%;
+    width: calc(var(--stage) * 0.28);
+    top: 35%;
+  }
+  main,
+  body:has(#scene.motion) main {
+    margin: 0;
+    padding: 10px 0 10px var(--gap);
+    min-height: calc(100dvh - var(--bar));
+    width: calc(var(--controls) + var(--gap));
+    justify-content: center;
+  }
+  .menu {
+    width: 92%;
+    margin: 0;
+  }
+  .menu h1 {
+    font-size: min(11vw, 15dvh);
+    line-height: 0.98;
+  }
+  .menu h1 br {
+    display: block;
+  }
+  .menu small {
+    display: block;
+  }
+  .menu button {
+    min-height: 54px;
+    margin-bottom: 9px;
+  }
+  .panel {
+    width: 100%;
+    padding: 14px;
+    font-size: 14px;
+  }
+  .panel:not(.handoff) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .panel:not(.handoff) > * {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  .panel:not(.handoff) > .seat {
+    grid-column: auto;
+    min-width: 0;
+  }
+  .panel .row {
+    align-items: center;
+    gap: 6px;
+  }
+  .row small {
+    margin: 0 auto 0 0;
+  }
+  .row button {
+    padding: 5px 9px;
+    letter-spacing: 0;
+    font-size: 13px;
+    flex: 0 0 auto;
+  }
+  .row [data-op="history"] {
+    display: block;
+    min-width: 50px;
+  }
+  .panel h2 {
+    font-size: 27px;
+  }
+  .seat button:first-child {
+    padding: 8px 10px;
+    min-width: 0;
+    font-size: 15px;
+  }
+  .seat span {
+    display: block;
+    float: none;
+    margin-top: 3px;
+    color: #c6beac;
+    font-size: 13px;
+  }
+  .seat.active button {
+    background: #291b17;
+  }
+  .seat.active span {
+    color: #ffc298;
+  }
+  .status {
+    font-size: 12px;
+    margin: 0 3px;
+  }
+  .status img {
+    width: 22px;
+    height: 22px;
+  }
+  .odds div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 10px;
+    flex-wrap: wrap;
+  }
+  .hint {
+    padding: 9px 11px;
+    line-height: 1.32;
+  }
+  .hint strong {
+    margin-bottom: 2px;
+  }
+  .panel > small {
+    font-size: 12px;
+  }
+  .panel > small:has(+ .gear)::after {
+    content: "Hold for details";
+    float: right;
+    letter-spacing: 0;
+    text-transform: none;
+    color: #e3c795;
+  }
+  .gear:before {
+    display: none;
+  }
+  .gear button {
+    padding: 6px;
+    gap: 5px;
+    min-height: 68px;
+  }
+  .gear img {
+    width: 42px;
+    height: 42px;
+  }
+  .gear button:disabled {
+    opacity: 0.74;
+  }
+  .gear button:disabled i {
+    color: #f3d9b2;
+  }
+  .gear i {
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  .choices button {
+    min-height: 56px;
+    font-size: 16px;
+    padding: 8px;
+    background-color: #282722;
+    border-color: #a69a80;
+  }
+  .choices .hot {
+    background: var(--red);
+  }
+  output:not(:empty) {
+    bottom: auto;
+    top: 6px;
+    max-width: 60vw;
+    text-align: center;
+    font-size: 14px;
+    padding: 11px 14px;
+  }
+  .item-use strong {
+    min-width: 215px;
+  }
+}
+@media (min-width: 650px) and (max-width: 1366px) and (min-height: 560px) and (orientation: portrait) {
+  body {
+    --board: clamp(230px, calc(100dvh - 520px), 56dvh);
+  }
+  body:has(.gear button:nth-child(3)) {
+    --board: clamp(230px, calc(100dvh - 565px), 55dvh);
+  }
+  body:has(.menu),
+  body:has(.handoff) {
+    --board: calc(100dvh - 432px);
+  }
+  #scene,
+  #scene.motion {
+    position: absolute;
+    --stage: min(110vw, var(--board));
+    width: 100%;
+    top: var(--bar);
+    height: var(--stage);
+  }
+  main,
+  body:has(#scene.motion) main {
+    width: 100%;
+    padding: 0 2vw max(10px, env(safe-area-inset-bottom));
+    margin-top: min(110vw, var(--board));
+    min-height: 0;
+  }
+  .panel {
+    max-width: 940px;
+    padding: 14px 18px;
+    font-size: 15px;
+  }
+  .panel:not(.handoff) > .row {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: flex-end;
+  }
+  .panel:not(.handoff) > h2 {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+    font-size: 30px;
+  }
+  .seat span {
+    float: right;
+  }
+  .hint strong {
+    display: inline;
+    margin-right: 12px;
+  }
+  .gear:has(button:nth-child(3)) {
+    grid-template-columns: repeat(auto-fit, minmax(21%, 1fr));
+  }
+  .gear:has(button:nth-child(3)) button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    text-align: center;
+  }
+  .gear:has(button:nth-child(3)) button:not(:disabled) i {
+    display: none;
+  }
+  .gear img {
+    width: 52px;
+    height: 52px;
+  }
+  .choices button {
+    min-height: 60px;
+    font-size: 17px;
+  }
+  .menu {
+    width: min(88vw, 570px);
+  }
+  .menu h1 {
+    font-size: min(11vw, 88px);
+    margin: 0 0 14px;
+  }
+  .menu h1 br,
+  .menu small {
+    display: none;
+  }
+  .handoff {
+    max-width: 540px;
+  }
+  .item-use strong {
+    top: calc(var(--bar) + var(--board) * 0.85);
+  }
+  .item-use:not([data-item="Handsaw"]) img {
+    top: calc(var(--bar) + var(--board) * 0.55);
+  }
+}
+@media (min-width: 650px) and (max-width: 1366px) and (min-height: 560px) and (max-height: 740px) and (orientation: landscape) {
+  .panel:not(.handoff) {
+    gap: 5px;
+    padding: 10px;
+  }
+  .panel h2 {
+    font-size: 23px;
+  }
+  .gear button {
+    min-height: 54px;
+  }
+  .gear button:not(:disabled) i {
+    display: none;
+  }
+  .hint strong {
+    display: inline;
+    margin-right: 8px;
+  }
+  .choices button {
+    min-height: 48px;
+  }
+}

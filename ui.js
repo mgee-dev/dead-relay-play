@@ -61,7 +61,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=room1")
+  import("./scene.js?v=tablet1")
     .then((m) => {
       scene = m.create();
       apply();
@@ -152,7 +152,9 @@ async function showItem(item) {
     if (rect) {
       const h = Math.min(rect.height, rect.width * 1.15);
       const center =
-        innerWidth > 900 && !$("#scene").classList.contains("motion")
+        innerWidth > 900 &&
+        !$("#scene").classList.contains("motion") &&
+        !getComputedStyle($("#scene")).getPropertyValue("--tablet")
           ? 0.718
           : 0.5;
       image.style.left = rect.left + rect.width * center + h * 0.055 + "px";
@@ -406,6 +408,7 @@ function draw(g) {
     g.round +
     "</small>" +
     btn("help", "How to play") +
+    btn("history", "Log") +
     btn("leave", "Leave") +
     "</div><h2>" +
     title +
@@ -431,6 +434,11 @@ document.onclick = async (e) => {
   const { op, id } = b.dataset;
   if (!op) return;
   if (op === "close") return modal.close();
+  if (op === "history")
+    return popup(
+      "Turn log",
+      game.log.map((line) => "<p>" + line + "</p>").join(""),
+    );
 
   if (op === "shared" || op === "solo") return entry(op);
   if (op === "leave") {
