@@ -134,7 +134,16 @@ function next(r, id) {
   return r.players[i].id;
 }
 export function canChain(r, peek, action) {
-  if (r.used.includes(action)) return false;
+  const used = r.used;
+  if (used.length >= (r.itemLimit ?? 3) || used.includes(action)) return false;
+  // Check the whole turn so an intervening item cannot bypass a restriction.
+  if (used.includes("Handcuff"))
+    return used.length === 1 && action === "Inverter";
+  if (action === "Handcuff") return used.length === 0;
+  if (action === "Repair Pack" && used.includes("Unstable Battery"))
+    return false;
+  if (action === "Unstable Battery" && used.includes("Repair Pack"))
+    return false;
   // Commit to the current pulse once it has been modified.
   if (action === "Discard") return !r.inverted && r.mult === 1;
   if (action === "Spyglass") return !r.inverted;

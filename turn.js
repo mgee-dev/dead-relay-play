@@ -1,4 +1,4 @@
-import { canChain } from "./game.js?v=ai1";
+import { canChain } from "./game.js?v=limits1";
 const items = {
   "Repair Pack": ["Restore 1 HP", "M3 7h18v14H3z M8 7V3h8v4 M12 10v8m-4-4h8"],
   "Unstable Battery": [
@@ -22,11 +22,11 @@ const items = {
     "M2 4h17v5l-2 2-2-2-2 2-2-2-2 2-2-2-2 2-3-3z M19 4h3v14h-4l-2-5 3-4",
   ],
   Handcuff: [
-    "Skip the next player when your turn ends",
+    "Play first to skip the next player. Only Inverter can follow.",
     "M10 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M22 9a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M9 13l6-3",
   ],
   Inverter: [
-    "Flip the next pulse without revealing it. You can still use the Handsaw.",
+    "Flip the next pulse without revealing it. After Handcuff, this ends item use.",
     "M3 8h18l-5-5 M21 16H3l5 5",
   ],
   Steal: [
@@ -83,6 +83,11 @@ export function turnPanel(g, me, turn, btn) {
     tip +
     "</div>";
   const available = g.hand.filter((a) => canChain(g, g.peek, a));
+  if (g.used.includes("Handcuff") && g.used.includes("Inverter"))
+    html +=
+      '<strong class="boost">Handcuff + Inverter · No more items this turn</strong>';
+  else if (g.used.length >= g.itemLimit && g.hand.length)
+    html += '<strong class="boost">Item limit reached for this turn</strong>';
   if (g.mult === 2)
     html +=
       '<strong class="boost">Handsaw active · 2 damage if Dangerous</strong>';
@@ -90,6 +95,9 @@ export function turnPanel(g, me, turn, btn) {
     html +=
       "<small>" +
       (g.used.length ? "Continue combo" : "1 · Optional item") +
+      (Number.isFinite(g.itemLimit)
+        ? " · " + g.used.length + "/" + g.itemLimit
+        : "") +
       '</small><div class="gear">';
     for (const a of new Set(available)) {
       const [desc, path] = items[a];

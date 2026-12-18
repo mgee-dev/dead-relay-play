@@ -1,6 +1,6 @@
 import { createMotion } from "./motion.js?v=room1";
-import { start, act, bot } from "./game.js?v=ai1";
-import { help, turnPanel } from "./turn.js?v=ai1";
+import { start, act, bot } from "./game.js?v=limits1";
+import { help, turnPanel } from "./turn.js?v=limits1";
 import { audio, sound } from "./audio.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -289,6 +289,7 @@ function matchOptions(shared) {
       7,
       8,
     ]) +
+    select("limit", "Items per turn", [1, 2, 3, ["all", "Unlimited"]]) +
     select("starter", "First turn", [
       ["random", "Random"],
       ["one", shared ? "Player 1" : "You"],
@@ -319,6 +320,7 @@ function entry(op) {
     const values = presets[$("#preset").value];
     if (!values) return;
     fields.forEach((id, i) => ($("#" + id).value = values[i]));
+    $("#limit").value = "3";
     $("#starter").value = shared ? "random" : "one";
   }
   loadPreset();
@@ -349,6 +351,8 @@ function entry(op) {
       refill: $("#refill").value === "auto" ? null : Number($("#refill").value),
       roundSize: $("#size").value === "auto" ? null : Number($("#size").value),
       firstTurn: $("#starter").value,
+      itemLimit:
+        $("#limit").value === "all" ? Infinity : Number($("#limit").value),
       shared,
       players: [
         { id: "one", name: a, ai: false },
@@ -572,7 +576,7 @@ document.onclick = async (e) => {
   if (op === "help")
     return popup(
       "How to play",
-      "<p><b>Last player with health wins.</b> HP means health. At zero, you’re out.</p><p>1. Check your items. If you have a Spyglass, tap it to see the next pulse privately.</p><p>2. <b>Safe?</b> Take it yourself. Nobody loses health and you go again.</p><p>3. <em>Dangerous?</em> Send it to a rival. They lose 1 HP and the turn passes. Use the Handsaw first to make it 2 HP.</p><p>Without a Spyglass, guess using the counts. Sending a Safe pulse to a rival ends your turn with no damage. Taking a Dangerous one costs you health and your turn.</p><p>You can combine different items before choosing a target. Use each type once per turn. Extra copies stay in your hand. Try Repair Pack + Shield, or Steal and use the item you take.</p><p>Discard before changing a pulse. Use the Spyglass before the Inverter, and the Inverter before the Handsaw. The Inverter keeps the counts unchanged until the flipped pulse is used. Refills favour new items, but you can get duplicates if you have room. Each use spends one copy. Healing items can appear in refills.</p>" +
+      "<p><b>Last player with health wins.</b> HP means health. At zero, you’re out.</p><p>1. Check your items. If you have a Spyglass, tap it to see the next pulse privately.</p><p>2. <b>Safe?</b> Take it yourself. Nobody loses health and you go again.</p><p>3. <em>Dangerous?</em> Send it to a rival. They lose 1 HP and the turn passes. Use the Handsaw first to make it 2 HP.</p><p>Without a Spyglass, guess using the counts. Sending a Safe pulse to a rival ends your turn with no damage. Taking a Dangerous one costs you health and your turn.</p><p>The default is three items per turn. Change this in Custom match. Even on Unlimited, each type can only be used once per turn. Extra copies stay in your hand.</p><p>Play Handcuff first. Only Inverter can follow it, and that ends item use for the turn. Choose either Repair Pack or Unstable Battery in a turn. You can still pair Repair Pack with Shield, or use an eligible stolen item within the limit.</p><p>Discard before changing a pulse. Use the Spyglass before the Inverter, and the Inverter before the Handsaw. The Inverter keeps the counts unchanged until the flipped pulse is used. Refills favour new items, but you can get duplicates if you have room. Each use spends one copy. Healing items can appear in refills.</p>" +
         Object.entries(help)
           .map(([a, v]) => "<p><em>" + a + "</em> · " + v + "</p>")
           .join("") +
