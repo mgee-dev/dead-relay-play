@@ -1,3 +1,4 @@
+import { room, guestView, readView, validCode } from "./online.js";
 import { createMotion } from "./motion.js?v=grab1";
 import { grab } from "./grab.js";
 import { start, act, bot } from "./game.js?v=limits1";
@@ -30,7 +31,10 @@ const o = {
   "Low performance": false,
   ...savedOptions(),
 };
-let scene, game, timer;
+let scene,
+  game,
+  timer,
+  link = null;
 function apply() {
   document.body.className = [
     o.Grain && !o["Low performance"] ? "grain" : "",
@@ -56,7 +60,7 @@ function compatibility() {
   if ($("#scene").classList.contains("motion")) return;
   scene?.dispose?.();
   scene = createMotion();
-  $("#status").textContent = "Local · Lite";
+  if (!link) $("#status").textContent = "Local · Lite";
   apply();
 }
 
@@ -198,6 +202,10 @@ async function resolveTurn() {
     return showItem(item);
   }
   const hit = match.effect;
+  if (hit && match.online && game.turn !== game.you) {
+    hit.ownTurn = false;
+    hit.opponent = false;
+  }
   if (!hit) return render();
   delete match.effect;
   animating = true;
@@ -235,7 +243,142 @@ async function resolveTurn() {
   animating = false;
   render();
 }
+
+let revision = 0,
+  pending = false,
+  queue = Promise.resolve();
+function onlineMenu() {
+  popup(
+    "Online 1v1",
+    "<p>Play a friend on a second device. The host runs the match. Keep both tabs open and awake.</p>" +
+      btn("host", "Host game", "hot") +
+      '<form id="join"><label>Room code<input id="code" maxlength="12" autocorrect="off" autocapitalize="characters" autocomplete="off" spellcheck="false" required placeholder="8 characters"></label><button>Join game</button><p role="alert"></p></form>' +
+      '<p class="privacy">Share the code only with someone you trust. PeerJS Cloud helps you connect. Direct play may reveal your IP address to the other player. Some networks block it.</p>',
+  );
+  $("#join").onsubmit = (e) => {
+    e.preventDefault();
+    const code = $("#code").value.toUpperCase().replace(/[\s-]/g, "");
+    if (!validCode(code))
+      return ($("#join p").textContent =
+        "Enter the eight characters shown on the host’s screen.");
+    connectRoom(code);
+  };
+}
+function lobby(title, content) {
+  modal.close();
+  main.innerHTML =
+    '<section class="panel handoff lobby"><small>Online 1v1</small><h2>' +
+    title +
+    "</h2>" +
+    content +
+    btn("cancel", "Back to menu") +
+    "</section>";
+  window.scrollTo(0, 0);
+}
+function disconnect() {
+  const old = link;
+  link = null;
+  old?.close();
+  pending = false;
+  revision = 0;
+  queue = Promise.resolve();
+  $("#status").textContent = $("#scene").classList.contains("motion")
+    ? "Local · Lite"
+    : "Local play";
+}
+function connectRoom(code) {
+  lobby(code ? "Joining room" : "Opening room", "<p>Connecting to PeerJS…</p>");
+  const session = room(code, {
+    ready(key) {
+      lobby(
+        "Room ready",
+        '<p>On the other device, open Online 1v1 and enter this code.</p><div id="roomCode">' +
+          key +
+          "</div>" +
+          btn("copy", "Copy code") +
+          '<p role="status">Waiting for your friend… Keep this tab open.</p>',
+      );
+    },
+    connected() {
+      $("#status").textContent = code ? "Online · Guest" : "Online · Host";
+      if (!code) {
+        modal.close();
+        restart();
+      } else lobby("Connected", "<p>Waiting for the host…</p>");
+    },
+    error(reason) {
+      queue.finally(() => {
+        if (link !== session) return;
+        disconnect();
+        menu();
+        popup(
+          "Room closed",
+          "<p>" + reason + "</p>" + btn("online", "Try again", "hot"),
+        );
+      });
+    },
+    message(msg) {
+      if (link !== session) return;
+      if (msg.type === "state" && !session.host) {
+        if (!Number.isSafeInteger(msg.rev) || msg.rev <= revision) return;
+        const next = readView(msg.view);
+        enqueue(async () => {
+          revision = msg.rev;
+          pending = false;
+          modal.close();
+          match = next;
+          if (msg.start) game = null;
+          await resolveTurn();
+        });
+      } else if (msg.type === "move" && session.host) {
+        enqueue(() => {
+          if (
+            msg.rev !== revision ||
+            match.turn !== "two" ||
+            match.phase !== "play"
+          )
+            return;
+          if (
+            typeof msg.action !== "string" ||
+            !act(match, match.players[1], msg.action, msg.target)
+          ) {
+            publishState(false);
+            return;
+          }
+          publishState(false);
+          return resolveTurn();
+        });
+      }
+    },
+  });
+  link = session;
+}
+function enqueue(work) {
+  const session = link;
+  queue = queue
+    .then(() => (link === session ? work() : undefined))
+    .catch(() => {
+      if (link !== session) return;
+      animating = false;
+      screen.replaceChildren();
+      screen.className = "";
+      menu();
+      toast("Room closed. Reload both devices to try again.");
+    });
+}
+function publishState(start) {
+  const view = guestView(match);
+  link.send({ type: "state", rev: ++revision, start, view });
+}
+window.addEventListener("pagehide", () => {
+  if (link) disconnect();
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && (match?.online || $(".lobby"))) menu();
+});
+
 function menu() {
+  disconnect();
   clearTimeout(botTimer);
   game = match = null;
   modal.close();
@@ -245,6 +388,7 @@ function menu() {
     [
       ["solo", "Singleplayer"],
       ["shared", "Pass & Play · One iPad"],
+      ["online", "Online 1v1"],
       ["help", "How to Play"],
       ["settings", "Settings"],
     ]
@@ -317,22 +461,33 @@ function matchOptions(shared) {
   );
 }
 function entry(op) {
-  const shared = op === "shared";
-  popup(
-    shared ? "Pass & Play" : "Singleplayer",
-    "<p>" +
-      (shared
-        ? "Two players, one screen. Pass the device when the name changes."
-        : "Play against the computer.") +
-      "</p><form><label>" +
-      (shared ? "Player 1" : "Nickname") +
-      '<input id="first" required maxlength="16" value="Player 1"></label>' +
-      (shared
-        ? '<label>Player 2<input id="second" required maxlength="16" value="Player 2"></label>'
-        : '<label>AI difficulty<select id="difficulty"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></label>') +
-      matchOptions(shared) +
-      '<button class="hot">Start game</button></form>',
-  );
+  const hosting = op === "host";
+  const shared = op === "shared" || hosting;
+  if (hosting)
+    popup(
+      "Host game",
+      "<p>Choose the rules, then share your room code.</p><form>" +
+        matchOptions(true)
+          .replace("Player 1", "Host")
+          .replace("Player 2", "Guest") +
+        '<button class="hot">Create room</button></form>',
+    );
+  else
+    popup(
+      shared ? "Pass & Play" : "Singleplayer",
+      "<p>" +
+        (shared
+          ? "Two players, one screen. Pass the device when the name changes."
+          : "Play against the computer.") +
+        "</p><form><label>" +
+        (shared ? "Player 1" : "Nickname") +
+        '<input id="first" required maxlength="16" value="Player 1"></label>' +
+        (shared
+          ? '<label>Player 2<input id="second" required maxlength="16" value="Player 2"></label>'
+          : '<label>AI difficulty<select id="difficulty"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></label>') +
+        matchOptions(shared) +
+        '<button class="hot">Start game</button></form>',
+    );
   const fields = ["health", "initial", "refill", "size"];
   function loadPreset() {
     const values = presets[$("#preset").value];
@@ -348,12 +503,14 @@ function entry(op) {
   };
   $("form").onsubmit = (e) => {
     e.preventDefault();
-    const a = $("#first").value.trim(),
-      b = shared
-        ? $("#second").value.trim()
-        : a.toLowerCase() === "echo"
-          ? "Static"
-          : "Echo";
+    const a = hosting ? "Host" : $("#first").value.trim(),
+      b = hosting
+        ? "Guest"
+        : shared
+          ? $("#second").value.trim()
+          : a.toLowerCase() === "echo"
+            ? "Static"
+            : "Echo";
     if (
       ![a, b].every((n) => /^[-a-zA-Z0-9_ ]{1,16}$/.test(n)) ||
       a.toLowerCase() === b.toLowerCase()
@@ -371,18 +528,21 @@ function entry(op) {
       firstTurn: $("#starter").value,
       itemLimit:
         $("#limit").value === "all" ? Infinity : Number($("#limit").value),
-      shared,
+      shared: shared && !hosting,
+      online: hosting,
       players: [
         { id: "one", name: a, ai: false },
         { id: "two", name: b, ai: !shared },
       ],
     };
     modal.close();
+    if (hosting) return connectRoom("");
     restart();
   };
 }
 function restart() {
   start(match);
+  if (link?.host) publishState(true);
   match.covered = match.shared;
   game = null;
   render();
@@ -394,22 +554,25 @@ function render() {
   clearTimeout(botTimer);
   const r = match,
     me = r.shared ? active() : r.players[0];
-  const g = {
-    ...r,
-    you: me.id,
-    hand: r.covered ? [] : me.hand.slice(),
-    peek: r.covered ? null : me.peek,
-    log: r.log.slice(),
-    players: r.players.map((x) => ({
-      id: x.id,
-      name: x.name,
-      count: x.hand.length,
-      hp: x.hp,
-      shield: x.shield,
-    })),
-    bad: r.pulses.filter(Boolean).length,
-    total: r.pulses.length,
-  };
+  const g =
+    link && !link.host
+      ? r
+      : {
+          ...r,
+          you: me.id,
+          hand: r.covered ? [] : me.hand.slice(),
+          peek: r.covered ? null : me.peek,
+          log: r.log.slice(),
+          players: r.players.map((x) => ({
+            id: x.id,
+            name: x.name,
+            count: x.hand.length,
+            hp: x.hp,
+            shield: x.shield,
+          })),
+          bad: r.pulses.filter(Boolean).length,
+          total: r.pulses.length,
+        };
   if (
     game &&
     g.log[0] !== game.log[0] &&
@@ -437,6 +600,24 @@ function render() {
   }
 }
 function play(value, target) {
+  if (link) {
+    if (!game || pending || game.turn !== game.you || game.phase !== "play")
+      return;
+    if (!link.host) {
+      pending = true;
+      link.send({ type: "move", rev: revision, action: value, target });
+      return;
+    }
+    pending = true;
+    enqueue(async () => {
+      if (act(match, match.players[0], value, target)) {
+        publishState(false);
+        await resolveTurn();
+      } else toast("Choose another action.");
+      pending = false;
+    });
+    return;
+  }
   if (!match || match.covered || active().ai) return;
   const p = active();
   if (!act(match, p, value, target)) return toast("Choose another action.");
@@ -510,7 +691,11 @@ function draw(g) {
     title +
     "</h2>" +
     seats +
-    (end ? btn("reset", "Play again", "hot") : turnPanel(g, me, turn, btn)) +
+    (end
+      ? link && !link.host
+        ? "<p>Waiting for the host to start a rematch.</p>"
+        : btn("reset", "Play again", "hot")
+      : turnPanel(g, me, turn, btn)) +
     "<aside>" +
     g.log.slice(0, 4).join("<br>") +
     "</aside></section>";
@@ -529,6 +714,18 @@ document.onclick = async (e) => {
   sound(o);
   const { op, id } = b.dataset;
   if (!op) return;
+  if (op === "online") return onlineMenu();
+  if (op === "host") return entry(op);
+  if (op === "cancel") return menu();
+  if (op === "copy") {
+    try {
+      await navigator.clipboard.writeText($("#roomCode").textContent);
+      b.textContent = "Copied";
+    } catch {
+      toast("Select the code to copy it.");
+    }
+    return;
+  }
   if (op === "close") return modal.close();
   if (op === "history")
     return popup(
@@ -541,7 +738,7 @@ document.onclick = async (e) => {
     if (game.phase === "end" || confirm("End this game?")) menu();
     return;
   }
-  if (op === "reset") return restart();
+  if (op === "reset" && (!link || link.host)) return restart();
   if (op === "reveal") {
     match.covered = false;
     return render();
@@ -598,7 +795,7 @@ document.onclick = async (e) => {
         Object.entries(help)
           .map(([a, v]) => "<p><em>" + a + "</em> · " + v + "</p>")
           .join("") +
-        "<p>In Singleplayer, Easy sometimes guesses and plays one item at most. Medium uses the pulse counts and basic combinations. Hard plans around health, shields and item combinations. Pass & Play uses one device. Reloading ends the match.</p>",
+        "<p>In Singleplayer, Easy sometimes guesses and plays one item at most. Medium uses the pulse counts and basic combinations. Hard plans around health, shields and item combinations. Pass & Play uses one device. For Online 1v1, host a room and share the code with a friend. Keep both tabs open. Reloading ends the match.</p>",
     );
 
   if (op === "pick")

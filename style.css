@@ -1330,3 +1330,45 @@ dialog:has(.rules) form > .hot {
   -webkit-mask-image: linear-gradient(#000 0 70%, transparent);
   mask-image: linear-gradient(#000 0 70%, transparent);
 }
+.menu [data-op="online"] {
+  border-color: #509e8a;
+  color: #a2efd2;
+  background: #13231e;
+}
+#join {
+  padding: 6px 0 0;
+  margin-top: 15px;
+  border-top: 1px solid var(--line);
+}
+#join input {
+  font-size: 16px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+#join p {
+  color: #ffc896;
+}
+.privacy {
+  font-size: 13px;
+  color: #d1c8b7;
+}
+#roomCode {
+  letter-spacing: 0.12em;
+  color: #96f3ca;
+  text-align: center;
+  font-size: clamp(23px, 5vw, 35px);
+  padding: 15px 4px;
+  background: #152820;
+  margin: 14px 0;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.lobby button {
+  text-align: center;
+  min-height: 48px;
+}
+@media (min-width: 650px) and (max-width: 1366px) and (orientation: portrait) and (min-height: 560px) {
+  body:has(.menu) {
+    --board: max(190px, calc(100dvh - 503px));
+  }
+}
