@@ -1,5 +1,5 @@
 import { relayRoom } from "./relay.js?v=balance1";
-import { tools } from "./game.js?v=balance1";
+import { tools } from "./game.js?v=pulse1";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const token = (n) =>
@@ -117,6 +117,7 @@ export function readView(v) {
       ? {
           grid: e.grid,
           surge: e.surge,
+          amplified: e.amplified === true || e.loss === 2,
           loss: number(e.loss, 2),
         }
       : null,

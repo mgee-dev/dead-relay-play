@@ -262,6 +262,7 @@ function act(r, p, action, target, random = rand) {
     r.effect = {
       grid: q.id,
       surge: bad,
+      amplified: r.mult === 2,
       loss: before - q.hp,
     };
     note(

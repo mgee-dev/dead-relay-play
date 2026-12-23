@@ -320,3 +320,27 @@ test("Hard can close out a clear queue using the public counts and a two-item co
   assert.equal(r.phase, "end");
   assert.equal(r.winner, "Host");
 });
+
+test("committed routing preserves visual strength through the guest view", () => {
+  for (const [pulse, amplified, shield, hp, loss] of [
+    [false, true, false, 6, 0],
+    [true, false, false, 6, 1],
+    [true, true, false, 1, 1],
+    [true, true, true, 6, 0],
+    [true, true, false, 6, 2],
+  ]) {
+    const r = match(["Amplifier"], [false, pulse]);
+    r.players[1].hp = hp;
+    r.players[1].shield = shield;
+    if (amplified) assert.ok(play(r, "Amplifier"));
+    assert.equal(guestView(r).effect, null);
+    assert.ok(play(r, "Route"));
+    assert.equal(r.mult, 1);
+    assert.deepEqual(readView(guestView(r)).effect, {
+      grid: "two",
+      surge: pulse,
+      amplified,
+      loss,
+    });
+  }
+});

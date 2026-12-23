@@ -1,9 +1,10 @@
-import { room, guestView, readView, validCode } from "./online.js?v=balance1";
-import { createMotion } from "./motion.js?v=signal1";
+import { room, guestView, readView, validCode } from "./online.js?v=pulse1";
+import { createMotion } from "./motion.js?v=pulse1";
 import { grab } from "./grab.js";
-import { start, act, bot } from "./game.js?v=balance1";
-import { help, turnPanel } from "./turn.js?v=balance1";
-import { audio, sound } from "./audio.js?v=signal1";
+import { start, act, bot } from "./game.js?v=pulse1";
+import { help, turnPanel } from "./turn.js?v=pulse1";
+import { pulseVisual } from "./pulse.js?v=pulse1";
+import { audio, sound, pulseSound } from "./audio.js?v=pulse1";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   modal = $("dialog");
@@ -73,7 +74,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=signal1")
+  import("./scene.js?v=pulse1")
     .then((m) => {
       scene = m.create();
       apply();
@@ -176,26 +177,41 @@ async function resolveTurn() {
   cancelHold();
   modal.close();
   main.setAttribute("aria-busy", "true");
-  const target = game.players.find((p) => p.id === hit.grid);
-  screen.className = "resolving " + (hit.loss ? "danger" : "safe");
+  const routedMatch = match;
+  const target = match.players.find((p) => p.id === hit.grid);
+  const near = hit.grid === game.you;
+  const pulse = pulseVisual(screen, scene?.pulsePath(near), near, hit, o);
+  if (pulse.travel) {
+    pulseSound(o, hit, false);
+    await pulse.arrival;
+  }
+  if (match !== routedMatch) return;
+
+  pulse.impact();
+  pulseSound(o, hit, true);
+  const seat = main.querySelector('[data-grid="' + hit.grid + '"]');
+  const power = seat?.querySelector(".grid-power");
+  if (power) power.textContent = powerLabel(target, match.max);
+  if (hit.surge && !hit.loss) seat?.querySelector(".grid-shield")?.remove();
   const result = document.createElement("strong");
   result.className = "signal-result";
   result.textContent =
     target.name +
     " grid · " +
+    (hit.amplified ? "Amplified " : "") +
     (hit.loss
-      ? "Surge −" + hit.loss
+      ? "Surge −" + hit.loss + " power"
       : hit.surge
-        ? "Shield blocked surge"
+        ? "Surge absorbed by shield"
         : "Clear");
   screen.append(result);
-  sound(o, !!hit.loss);
-  await delay(o["Reduced motion"] ? 350 : 850);
+  await delay(pulse.hold);
+  if (match !== routedMatch) return;
   screen.replaceChildren();
   screen.className = "";
   main.removeAttribute("aria-busy");
   animating = false;
-  render();
+  render(true);
 }
 
 let revision = 0,
@@ -344,6 +360,9 @@ window.addEventListener("pageshow", (e) => {
 });
 
 function menu() {
+  animating = false;
+  screen.replaceChildren();
+  screen.className = "";
   disconnect();
   clearTimeout(botTimer);
   game = match = null;
@@ -515,7 +534,7 @@ function restart() {
 function active() {
   return match.players.find((x) => x.id === match.turn);
 }
-function render() {
+function render(routed = false) {
   clearTimeout(botTimer);
   const r = match,
     me = r.shared ? active() : r.players[0];
@@ -539,6 +558,7 @@ function render() {
           total: r.pulses.length,
         };
   if (
+    !routed &&
     game &&
     g.log[0] !== game.log[0] &&
     g.round === game.round &&
@@ -547,6 +567,7 @@ function render() {
     sound(o, true);
   }
   if (
+    !routed &&
     game?.phase === "play" &&
     g.last &&
     (g.total !== game.total || g.round !== game.round)
@@ -597,6 +618,17 @@ function play(value, target) {
   match.covered = match.shared && match.phase === "play" && match.turn !== p.id;
   resolveTurn();
 }
+function powerLabel(p, max) {
+  const count = p.count ?? p.hand.length;
+  return p.hp
+    ? p.hp +
+        "/" +
+        max +
+        " power · " +
+        count +
+        (count === 1 ? " item" : " items")
+    : "OFFLINE";
+}
 function draw(g) {
   const me = g.players.find((x) => x.id === g.you),
     end = g.phase === "end",
@@ -622,6 +654,8 @@ function draw(g) {
       (x) =>
         '<div class="seat ' +
         (x.id === g.turn ? "active" : "") +
+        '" data-grid="' +
+        x.id +
         '"><button disabled>' +
         x.name +
         (g.difficulty && x !== me ? " · " + g.difficulty : "") +
@@ -632,19 +666,12 @@ function draw(g) {
             '">Jammed</b>'
           : "") +
         (x.shield
-          ? '<b class="status"><img alt="" src="' +
+          ? '<b class="status grid-shield"><img alt="" src="' +
             icon("Shield") +
             '">Shield</b>'
           : "") +
-        "<span>" +
-        (x.hp
-          ? x.hp +
-            "/" +
-            g.max +
-            " power · " +
-            x.count +
-            (x.count === 1 ? " item" : " items")
-          : "OFFLINE") +
+        '<span class="grid-power">' +
+        powerLabel(x, g.max) +
         "</span></button></div>",
     )
     .join("");

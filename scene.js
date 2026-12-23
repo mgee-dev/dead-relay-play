@@ -392,6 +392,18 @@ export function create() {
     canvas.dataset.rendered = "true";
   });
   return {
+    pulsePath(near) {
+      if (!canvas.dataset.rendered) return;
+      const rect = canvas.getBoundingClientRect();
+      const project = (y, z) => {
+        const point = new T.Vector3(0, y, hub.position.z + z).project(cam);
+        return {
+          x: rect.left + ((1 + point.x) * rect.width) / 2,
+          y: rect.top + ((1 - point.y) * rect.height) / 2,
+        };
+      };
+      return [project(core.position.y, 0), project(0.27, near ? 2.95 : -2.95)];
+    },
     dispose() {
       observer.disconnect();
       r.setAnimationLoop(null);
