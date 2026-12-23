@@ -38,27 +38,46 @@ export function sound(o, deep = false) {
   a.stop(t + 1);
 }
 
-export function pulseSound(o, hit, arriving) {
+export function pulseSound(o, hit, phase) {
   if (!ctx || !o.Effects || ctx.state !== "running") return;
-  const t = ctx.currentTime;
   const blocked = hit.surge && !hit.loss;
-  const sharp = hit.surge && (!arriving || !blocked);
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  const duration = arriving ? (hit.amplified ? 0.42 : 0.28) : 0.18;
-  osc.type = sharp ? (hit.amplified ? "sawtooth" : "triangle") : "sine";
-  osc.frequency.setValueAtTime(
-    arriving ? (sharp ? 170 : blocked ? 480 : 680) : 230,
-    t,
-  );
-  osc.frequency.exponentialRampToValueAtTime(
-    arriving ? (sharp ? 44 : blocked ? 150 : 430) : sharp ? 570 : 390,
-    t + duration,
-  );
-  gain.gain.setValueAtTime(o.Effects / (hit.amplified ? 570 : 850), t);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  osc.connect(gain);
-  gain.connect(master);
-  osc.start(t);
-  osc.stop(t + duration);
+  const energy = hit.amplified ? 1.34 : 1;
+  const start = ctx.currentTime;
+  function tone(type, from, to, duration, level, rise = 0.009) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, start);
+    osc.frequency.exponentialRampToValueAtTime(to, start + duration);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(
+      (level * energy * o.Effects) / 100,
+      start + rise,
+    );
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    osc.connect(gain).connect(master);
+    osc.start(start);
+    osc.stop(start + duration);
+  }
+  if (phase === "charge") {
+    tone("triangle", 85, hit.surge ? 295 : 212, 0.145, 0.081, 0.093);
+  } else if (phase === "launch") {
+    tone(
+      hit.surge ? "triangle" : "sine",
+      hit.surge ? 545 : 385,
+      175,
+      0.25,
+      0.13,
+    );
+    if (hit.surge) tone("sawtooth", 970, 280, 0.115, 0.035);
+  } else if (blocked) {
+    tone("sine", 610, 218, 0.3, 0.17);
+    tone("triangle", 905, 424, 0.17, 0.074);
+  } else if (hit.surge) {
+    tone("triangle", 156, 35, hit.amplified ? 0.39 : 0.29, 0.27);
+    tone("sawtooth", 1130, 98, 0.13, 0.074);
+  } else {
+    tone("sine", 490, 322, 0.21, 0.13);
+    tone("sine", 738, 492, 0.24, 0.055);
+  }
 }
