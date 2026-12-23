@@ -5,7 +5,7 @@ const items = {
     "M3 7h18v14H3z M8 7V3h8v4 M12 10v8m-4-4h8",
   ],
   "Unstable Battery": [
-    "Rare · 2 in 3 gain up to 2 power, 1 in 3 lose 1",
+    "67% chance to gain 2 health, 33% chance to lose 1 health.",
     "M6 5h12v16H6z M10 2h4 M13 8l-4 6h6l-4 5",
   ],
   Spyglass: [
@@ -115,7 +115,7 @@ export function turnPanel(g, me, turn, btn) {
           "<i>" +
           (blocked ||
             (a === "Unstable Battery" && me.hp === 1
-              ? "Rare · 2 in 3 gain up to 2 power, 1 in 3 go offline"
+              ? "67% chance to gain 2 health, 33% chance to lose 1 health (grid offline)."
               : desc)) +
           "</i></span>",
         a === "Spyglass" || a === "Repair Pack"
