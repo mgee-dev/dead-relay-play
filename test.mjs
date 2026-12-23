@@ -445,12 +445,19 @@ test("variable round compositions preserve both pulse types while balanced is un
   for (let n = 2; n <= 8; n++) {
     assert.equal(surgeCount(n, "balanced", () => { throw Error("unexpected random draw"); }), Math.ceil(n / 2));
     assert.equal(surgeCount(n), Math.ceil(n / 2));
-    for (let roll = 0; roll < n - 1; roll++) {
-      assert.equal(surgeCount(n, "variable", (bound) => {
-        assert.equal(bound, n - 1);
-        return roll;
-      }), roll + 1);
+    let tickets;
+    surgeCount(n, "variable", bound => { tickets = bound; return 0; });
+    const counts = Array(n + 1).fill(0);
+    for (let roll = 0; roll < tickets; roll++) {
+      counts[surgeCount(n, "variable", () => roll)]++;
     }
+    assert.equal(counts[0], 0);
+    assert.equal(counts[n], 0);
+    for (let k = 1; k < n; k++) {
+      assert.ok(counts[k] > 0);
+      assert.equal(counts[k], counts[n - k]);
+    }
+    if (n === 6) assert.deepEqual(counts, [0, 1, 4, 4, 4, 1, 0]);
   }
   const r = match();
   r.roundSize = 6;

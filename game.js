@@ -93,11 +93,17 @@ const living = (r) => r.players.filter((p) => p.hp > 0);
 function note(r, msg) {
   r.log = [msg, ...r.log].slice(0, 6);
 }
-// Variable rounds choose a mixed composition uniformly, preserving both types.
+// Prefer compositions nearest one-third, one-half and two-thirds.
+// Give each preferred count four tickets and other mixed counts one.
 export function surgeCount(n, distribution = "balanced", random = rand) {
-  return distribution === "variable" && n > 1
-    ? 1 + random(n - 1)
-    : Math.ceil(n / 2);
+  if (distribution !== "variable" || n <= 1) return Math.ceil(n / 2);
+  const choices = [];
+  for (let k = 1; k < n; k++) {
+    const preferred = Math.abs(6 * k - 2 * n) <= 3 ||
+      Math.abs(2 * k - n) <= 1 || Math.abs(6 * k - 4 * n) <= 3;
+    for (let i = 0; i < (preferred ? 4 : 1); i++) choices.push(k);
+  }
+  return choices[random(choices.length)];
 }
 function deal(r) {
   r.round++;
