@@ -2,7 +2,7 @@ import { room, guestView, readView, validCode } from "./online.js?v=pulse1";
 import { createMotion } from "./motion.js?v=pulse1";
 import { grab } from "./grab.js";
 import { start, act, bot } from "./game.js?v=pulse1";
-import { help, turnPanel } from "./turn.js?v=pulse1";
+import { help, turnPanel } from "./turn.js?v=battery1";
 import { pulseVisual } from "./pulse.js?v=cinema1";
 import { audio, sound, pulseSound } from "./audio.js?v=cinema1";
 const $ = (s) => document.querySelector(s),
