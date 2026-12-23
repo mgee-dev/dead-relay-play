@@ -1,5 +1,5 @@
 import { relayRoom } from "./relay.js?v=balance1";
-import { tools } from "./game.js?v=pulse1";
+import { tools } from "./game.js?v=stats1";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const token = (n) =>
@@ -39,6 +39,7 @@ export function guestView(r) {
     itemLimit: Number.isFinite(r.itemLimit) ? r.itemLimit : 0,
     item: r.item || null,
     effect: r.effect || null,
+    stats: r.phase === "end" ? r.stats ?? null : null,
   };
 }
 function check(ok) {
@@ -83,11 +84,23 @@ export function readView(v) {
   }));
   const item = v.item,
     e = v.effect;
+  // The summary is optional for older clients and never exposes an active hand.
+  const stats = v.phase === "end" && v.stats != null
+    ? Object.fromEntries(items.map((name) => {
+        const entry = v.stats[name];
+        check(entry && Array.isArray(entry.used) && entry.used.length === 2);
+        return [name, {
+          dealt: number(entry.dealt, Number.MAX_SAFE_INTEGER),
+          used: entry.used.map((n) => number(n, Number.MAX_SAFE_INTEGER)),
+        }];
+      }))
+    : null;
   if (e) check(ids.includes(e.grid) && typeof e.surge === "boolean");
   if (item) check(items.includes(item.name) && names.includes(item.actor));
   return {
     online: true,
     shared: false,
+    stats,
     you: "two",
     turn: v.turn,
     phase: v.phase,

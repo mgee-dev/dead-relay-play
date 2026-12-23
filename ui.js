@@ -1,8 +1,8 @@
-import { room, guestView, readView, validCode } from "./online.js?v=pulse1";
+import { room, guestView, readView, validCode } from "./online.js?v=stats1";
 import { createMotion } from "./motion.js?v=pulse1";
 import { grab } from "./grab.js";
-import { start, act, bot } from "./game.js?v=pulse1";
-import { help, turnPanel } from "./turn.js?v=confirmed1";
+import { start, act, bot } from "./game.js?v=stats1";
+import { help, turnPanel } from "./turn.js?v=stats1";
 import { pulseVisual } from "./pulse.js?v=cinema1";
 import { audio, sound, pulseSound } from "./audio.js?v=cinema1";
 const $ = (s) => document.querySelector(s),
@@ -636,6 +636,18 @@ function powerLabel(p, max) {
         (count === 1 ? " item" : " items")
     : "OFFLINE";
 }
+function itemSummary(g) {
+  if (!g.stats) return "";
+  const rows = Object.entries(g.stats).map(([name, entry]) =>
+    "<tr><th scope=\"row\">" + name + "</th><td>" + entry.dealt +
+    "</td><td>" + entry.used[0] + "</td><td>" + entry.used[1] + "</td></tr>"
+  ).join("");
+  return '<details class="match-stats" open><summary>Match item statistics</summary>' +
+    '<p>Dealt counts new items added to the match; use counts are per player. Stolen items are not new deals.</p>' +
+    '<table><thead><tr><th scope="col">Item</th><th scope="col">Dealt</th><th scope="col">' +
+    g.players[0].name + ' used</th><th scope="col">' + g.players[1].name +
+    ' used</th></tr></thead><tbody>' + rows + '</tbody></table></details>';
+}
 function draw(g) {
   const me = g.players.find((x) => x.id === g.you),
     end = g.phase === "end",
@@ -703,6 +715,7 @@ function draw(g) {
         ? "<p>Waiting for the host to start a rematch.</p>"
         : btn("reset", "Play again", "hot")
       : turnPanel(g, me, turn, btn)) +
+    (end ? itemSummary(g) : "") +
     "<aside>" +
     g.log.slice(0, 4).join("<br>") +
     "</aside></section>";

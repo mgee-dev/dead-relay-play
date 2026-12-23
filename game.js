@@ -106,6 +106,7 @@ function deal(r) {
     for (const p of living(r)) {
       p.hand = openingHand(r.startItems ?? 2, p.id, dealt);
       p.recent = [...p.hand];
+      for (const name of p.hand) r.stats[name].dealt++;
     }
     try {
       localStorage.setItem(historyKey, JSON.stringify(openings));
@@ -120,6 +121,7 @@ function deal(r) {
         const item = drawItem(rand, p.hand, p.recent, added, r.max);
         p.hand.push(item);
         added.push(item);
+        r.stats[item].dealt++;
       }
       if (added.length) p.recent = added;
     }
@@ -131,6 +133,9 @@ function start(r) {
     phase: "play",
     round: 0,
     log: [],
+    stats: Object.fromEntries([...tools, "Unstable Battery"].map((name) => [
+      name, { dealt: 0, used: [0, 0] },
+    ])),
     inverted: false,
     item: null,
     effect: null,
@@ -197,6 +202,7 @@ function act(r, p, action, target, random = rand) {
         r.item = { ...item, change: p.hp - before };
         p.hand.splice(i, 1);
         r.used.push(action);
+        r.stats[action].used[r.players.indexOf(p)]++;
         note(
           r,
           p.name +
@@ -242,6 +248,7 @@ function act(r, p, action, target, random = rand) {
     r.item = item;
     p.hand.splice(i, 1);
     r.used.push(action);
+    r.stats[action].used[r.players.indexOf(p)]++;
     note(
       r,
       p.name + " used " + action + (action === "Steal" ? " on " + q.name : ""),

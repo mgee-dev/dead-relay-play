@@ -1406,3 +1406,17 @@ dialog:has(#join) h2 {
     width: 100%;
   }
 }
+
+.match-stats {
+  margin-top: 16px;
+  padding: 10px;
+  border: 1px solid #655951;
+  background: #101714;
+}
+.match-stats summary { margin: 0; font-weight: 700; }
+.match-stats p { font-size: 12px; color: #c4c9c5; }
+.match-stats table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
+.match-stats th, .match-stats td { padding: 6px 3px; border-bottom: 1px solid #ffffff20; text-align: center; overflow-wrap: anywhere; }
+.match-stats th:first-child { width: 40%; text-align: left; }
+.match-stats tbody th { font-weight: 500; }
+.match-stats tbody tr:last-child > * { border-bottom: 0; }

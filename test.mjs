@@ -356,3 +356,32 @@ test("the pulse clock reaches impact at the end of flight", () => {
   assert.equal(pulseDistance(1), 1);
   assert.ok(pulseDistance(0.5) < 0.5);
 });
+
+
+test("match item statistics count deals and successful uses, then reset", () => {
+  const r = match(["Spyglass", "Repair Pack"], [false, true]);
+  assert.equal(Object.values(r.stats).reduce((sum, entry) => sum + entry.dealt, 0), 4);
+  assert.equal(play(r, "Repair Pack"), false);
+  assert.deepEqual(r.stats["Repair Pack"].used, [0, 0]);
+  assert.ok(play(r, "Spyglass"));
+  assert.equal(play(r, "Spyglass"), false);
+  assert.deepEqual(r.stats.Spyglass.used, [1, 0]);
+  assert.equal(guestView(r).stats, null);
+  r.players[1].hp = 1;
+  assert.ok(play(r, "Route"));
+  assert.deepEqual(readView(guestView(r)).stats.Spyglass.used, [1, 0]);
+  start(r);
+  assert.deepEqual(r.stats.Spyglass.used, [0, 0]);
+});
+
+test("refill items are counted and guest use is attributed to seat two", () => {
+  const r = match([], [false]);
+  r.players[1].hand = [];
+  const before = Object.values(r.stats).reduce((sum, entry) => sum + entry.dealt, 0);
+  assert.ok(play(r, "Route"));
+  const after = Object.values(r.stats).reduce((sum, entry) => sum + entry.dealt, 0);
+  assert.equal(after - before, 4);
+  r.players[1].hand = ["Shield"];
+  assert.ok(act(r, r.players[1], "Shield"));
+  assert.deepEqual(r.stats.Shield.used, [0, 1]);
+});
