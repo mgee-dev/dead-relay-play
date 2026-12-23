@@ -17,7 +17,7 @@ const items = {
     "M12 2l9 4v6q-1 6-9 10-8-4-9-10V6z M8 12l3 3 5-6",
   ],
   Discard: [
-    "Remove a pulse and privately scan the next. Needs 2 pulses.",
+    "Remove the next pulse without losing power, then see whether the following pulse is Clear or Surge. Keep your turn. Needs at least 2 pulses.",
     "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   ],
   Amplifier: [
