@@ -1,9 +1,9 @@
-import { room, guestView, readView, validCode } from "./online.js?v=relayonly";
-import { createMotion } from "./motion.js?v=grab1";
+import { room, guestView, readView, validCode } from "./online.js?v=signal1";
+import { createMotion } from "./motion.js?v=signal1";
 import { grab } from "./grab.js";
-import { start, act, bot } from "./game.js?v=limits1";
-import { help, turnPanel } from "./turn.js?v=limits1";
-import { audio, sound } from "./audio.js";
+import { start, act, bot } from "./game.js?v=signal1";
+import { help, turnPanel } from "./turn.js?v=signal1";
+import { audio, sound } from "./audio.js?v=signal1";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   modal = $("dialog");
@@ -29,8 +29,16 @@ const o = {
   CRT: true,
   "Reduced motion": matchMedia("(prefers-reduced-motion)").matches,
   "Low performance": false,
-  ...savedOptions(),
 };
+const saved = savedOptions();
+for (const key of Object.keys(o)) {
+  if (typeof saved?.[key] === typeof o[key])
+    o[key] =
+      typeof o[key] === "number"
+        ? Math.max(0, Math.min(100, saved[key]))
+        : saved[key];
+}
+if (matchMedia("(prefers-reduced-motion)").matches) o["Reduced motion"] = true;
 let scene,
   game,
   timer,
@@ -53,7 +61,6 @@ function apply() {
     !!game && game.phase === "play" && game.players.some((p) => p.hp <= 2),
   );
   room.classList.toggle("dust", !o["Low performance"] && !o["Reduced motion"]);
-  showCuffs(game);
 }
 apply();
 function compatibility() {
@@ -66,7 +73,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=grab1")
+  import("./scene.js?v=signal1")
     .then((m) => {
       scene = m.create();
       apply();
@@ -103,32 +110,11 @@ let match,
   animating = false;
 const screen = document.createElement("div");
 screen.id = "impact";
+screen.setAttribute("role", "status");
 document.body.append(screen);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function icon(name) {
   return "./assets/" + name.toLowerCase().replaceAll(" ", "-") + ".png";
-}
-function showCuffs(g) {
-  const root = $("#scene");
-  root.querySelector(".cuffs")?.remove();
-  if (!g?.skip || g.turn !== g.you) return;
-  const links = Array.from(
-    { length: 11 },
-    (_, i) =>
-      '<ellipse cx="' +
-      (40 + i * 12) +
-      '" cy="' +
-      (21 + 12 * Math.sin((i * Math.PI) / 10)) +
-      '" rx="9" ry="' +
-      (i % 2 ? 3 : 6) +
-      '"/>',
-  ).join("");
-  root.insertAdjacentHTML(
-    "beforeend",
-    '<svg class="cuffs" viewBox="0 0 200 48" aria-hidden="true"><g stroke="#bbbcc2" fill="none" stroke-width="4">' +
-      links +
-      '<ellipse cx="23" cy="19" rx="20" ry="12" stroke-width="6"/><ellipse cx="177" cy="19" rx="20" ry="12" stroke-width="6"/></g></svg>',
-  );
 }
 async function showItem(item) {
   animating = true;
@@ -136,11 +122,11 @@ async function showItem(item) {
   clearTimeout(timer);
   $("output").textContent = "";
   const { name, actor, change } = item;
-  const saw = name === "Handsaw";
+
   const playerItem = game.turn === game.you && !o["Reduced motion"];
-  const table = saw || name === "Handcuff" || playerItem;
+
   const top = scrollY;
-  if (table && innerWidth <= 900 && !o["Reduced motion"]) window.scrollTo(0, 0);
+  if (playerItem && innerWidth <= 900) window.scrollTo(0, 0);
   screen.className = "resolving";
   screen.dataset.item = name;
   const label = document.createElement("strong");
@@ -148,14 +134,14 @@ async function showItem(item) {
     actor +
     " · " +
     name +
-    (change != null ? "  " + (change > 0 ? "+" : "") + change + " HP" : "");
+    (change != null ? "  " + (change > 0 ? "+" : "") + change + " power" : "");
   const image = new Image();
   image.alt = "";
   image.src = icon(name);
   if (playerItem) {
     const source = scene?.pickup(name);
     if (source) {
-      const end = await grab(screen, source, image);
+      const end = await grab(screen, source, image).catch(() => null);
       if (end) {
         image.style.left = label.style.left = end.x + "px";
         image.style.top = end.y + "px";
@@ -169,31 +155,13 @@ async function showItem(item) {
   }
   screen.className = "resolving item-use";
   screen.append(image, label);
-  if (saw && !o["Reduced motion"]) {
-    const rect = $("#scene canvas")?.getBoundingClientRect();
-    if (rect) {
-      const h = Math.min(rect.height, rect.width * 1.15);
-      const center =
-        innerWidth > 900 &&
-        !$("#scene").classList.contains("motion") &&
-        !getComputedStyle($("#scene")).getPropertyValue("--tablet")
-          ? 0.718
-          : 0.5;
-      image.style.left = rect.left + rect.width * center + h * 0.055 + "px";
-      image.style.top = rect.top + rect.height / 2 - h * 0.02 + "px";
-      image.style.width = h * 0.22 + "px";
-    }
-  }
-  await delay(o["Reduced motion"] ? 200 : 560);
-  if (saw) scene?.update(o, { ...game, mult: 2 });
-  if (name === "Handcuff") showCuffs({ ...game, skip: true });
-  await delay(o["Reduced motion"] ? 300 : 430);
+  await delay(o["Reduced motion"] ? 220 : 980);
   screen.replaceChildren();
   screen.className = "";
   delete screen.dataset.item;
   animating = false;
   render();
-  if (table && !match.covered && top) window.scrollTo(0, top);
+  if (playerItem && !match.covered && top) window.scrollTo(0, top);
 }
 async function resolveTurn() {
   if (match.item) {
@@ -202,42 +170,28 @@ async function resolveTurn() {
     return showItem(item);
   }
   const hit = match.effect;
-  if (hit && match.online && game.turn !== game.you) {
-    hit.ownTurn = false;
-    hit.opponent = false;
-  }
   if (!hit) return render();
   delete match.effect;
   animating = true;
   cancelHold();
   modal.close();
   main.setAttribute("aria-busy", "true");
-  const away = !!(hit.ownTurn && scene && !o["Reduced motion"]);
-  screen.className = hit.ownTurn && !away ? "resolving dim" : "resolving";
-  const lift = hit.opponent && scene && !o["Reduced motion"];
-  if ((lift || away) && innerWidth <= 900) window.scrollTo(0, 0);
-  if (lift) $("#scene .cuffs")?.remove();
-  scene?.beginPulse(lift, away);
-  await delay(away ? 660 : lift ? 750 : 220);
-  scene?.impact(hit.live);
-  sound(o, hit.live);
-  if (hit.ownTurn) {
-    screen.className = hit.live ? "resolving blackout" : "resolving aura";
-    await delay(hit.live ? 1000 : 800);
-    if (away) {
-      screen.className = "resolving";
-      scene.returnToTable();
-      await delay(480);
-    }
-  } else {
-    screen.className = hit.live ? "resolving danger" : "resolving safe";
-    await delay(260);
-  }
-  if (!hit.ownTurn && hit.damage) {
-    screen.className = "resolving blackout";
-    await delay(1000);
-  } else if (lift) await delay(430);
-  scene?.settle();
+  const target = game.players.find((p) => p.id === hit.grid);
+  screen.className = "resolving " + (hit.loss ? "danger" : "safe");
+  const result = document.createElement("strong");
+  result.className = "signal-result";
+  result.textContent =
+    target.name +
+    " grid · " +
+    (hit.loss
+      ? "Surge −" + hit.loss
+      : hit.surge
+        ? "Shield blocked surge"
+        : "Clear");
+  screen.append(result);
+  sound(o, !!hit.loss);
+  await delay(o["Reduced motion"] ? 350 : 850);
+  screen.replaceChildren();
   screen.className = "";
   main.removeAttribute("aria-busy");
   animating = false;
@@ -280,6 +234,7 @@ function disconnect() {
   const old = link;
   link = null;
   old?.close();
+  main.removeAttribute("aria-busy");
   pending = false;
   revision = 0;
   queue = Promise.resolve();
@@ -302,6 +257,9 @@ function connectRoom(code) {
           btn("copy", "Copy code") +
           '<p role="status">Waiting for your friend… Keep this tab open.</p>',
       );
+    },
+    status(message) {
+      if (link === session) toast(message);
     },
     connected() {
       $("#status").textContent = "Relay" + (code ? " · Guest" : " · Host");
@@ -327,8 +285,11 @@ function connectRoom(code) {
         if (!Number.isSafeInteger(msg.rev) || msg.rev <= revision) return;
         const next = readView(msg.view);
         enqueue(async () => {
+          if (msg.rev <= revision) return;
           revision = msg.rev;
           pending = false;
+          main.removeAttribute("aria-busy");
+          $("#status").textContent = "Relay · Guest";
           modal.close();
           match = next;
           if (msg.start) game = null;
@@ -341,7 +302,7 @@ function connectRoom(code) {
             match.turn !== "two" ||
             match.phase !== "play"
           )
-            return;
+            return publishState(false);
           if (
             typeof msg.action !== "string" ||
             !act(match, match.players[1], msg.action, msg.target)
@@ -367,6 +328,7 @@ function enqueue(work) {
       screen.replaceChildren();
       screen.className = "";
       menu();
+      main.removeAttribute("aria-busy");
       toast("Room closed. Reload both devices to try again.");
     });
 }
@@ -405,6 +367,8 @@ function menu() {
 function popup(title, body) {
   modal.innerHTML =
     btn("close", "×", "close") + "<h2>" + title + "</h2>" + body;
+  modal.setAttribute("aria-label", title);
+  modal.querySelector(".close").setAttribute("aria-label", "Close");
   modal.showModal();
 }
 
@@ -437,7 +401,7 @@ function matchOptions(shared) {
     select("preset", "Preset", [...Object.keys(presets), "Custom"]) +
     select(
       "health",
-      "Starting HP",
+      "Grid power",
       Array.from({ length: 12 }, (_, i) => i + 1),
     ) +
     select("initial", "Starting items", counts) +
@@ -593,7 +557,13 @@ function render() {
     toast("Pulse · " + g.last);
   }
   game = g;
+  const restore = main.contains(document.activeElement);
   draw(g);
+  const heading = main.querySelector("h2");
+  if (heading) {
+    heading.tabIndex = -1;
+    if (restore) heading.focus({ preventScroll: true });
+  }
   apply();
 
   if (r.phase === "play" && active().ai) {
@@ -609,6 +579,8 @@ function play(value, target) {
       return;
     if (!link.host) {
       pending = true;
+      main.setAttribute("aria-busy", "true");
+      $("#status").textContent = "Waiting for host…";
       link.send({ type: "move", rev: revision, action: value, target });
       return;
     }
@@ -659,8 +631,8 @@ function draw(g) {
         (x === me && !end ? " (you)" : "") +
         (g.skip && x.id !== g.turn
           ? '<b class="status"><img alt="" src="' +
-            icon("Handcuff") +
-            '">Cuffed · skip</b>'
+            icon("Jammer") +
+            '">Jammed</b>'
           : "") +
         (x.shield
           ? '<b class="status"><img alt="" src="' +
@@ -672,10 +644,10 @@ function draw(g) {
           ? x.hp +
             "/" +
             g.max +
-            " HP · " +
+            " power · " +
             x.count +
             (x.count === 1 ? " item" : " items")
-          : "OUT") +
+          : "OFFLINE") +
         "</span></button></div>",
     )
     .join("");
@@ -795,11 +767,11 @@ document.onclick = async (e) => {
   if (op === "help")
     return popup(
       "How to play",
-      "<p><b>Last player with health wins.</b> HP means health. At zero, you’re out.</p><p>1. Check your items. If you have a Spyglass, tap it to see the next pulse privately.</p><p>2. <b>Safe?</b> Take it yourself. Nobody loses health and you go again.</p><p>3. <em>Dangerous?</em> Send it to a rival. They lose 1 HP and the turn passes. Use the Handsaw first to make it 2 HP.</p><p>Without a Spyglass, guess using the counts. Sending a Safe pulse to a rival ends your turn with no damage. Taking a Dangerous one costs you health and your turn.</p><p>The default is three items per turn. Change this in Custom match. Even on Unlimited, each type can only be used once per turn. Extra copies stay in your hand.</p><p>Play Handcuff first. Only Inverter can follow it, and that ends item use for the turn. Choose either Repair Pack or Unstable Battery in a turn. You can still pair Repair Pack with Shield, or use an eligible stolen item within the limit.</p><p>Discard before changing a pulse. Use the Spyglass before the Inverter, and the Inverter before the Handsaw. The Inverter keeps the counts unchanged until the flipped pulse is used. Refills favour new items, but you can get duplicates if you have room. Each use spends one copy. Healing items can appear in refills.</p>" +
+      "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Use Jammer first and only pair it with Inverter. Choose one repair type. Discard before modifying a pulse. Inverter hides the result until routing.</p>" +
         Object.entries(help)
           .map(([a, v]) => "<p><em>" + a + "</em> · " + v + "</p>")
           .join("") +
-        "<p>In Singleplayer, Easy sometimes guesses and plays one item at most. Medium uses the pulse counts and basic combinations. Hard plans around health, shields and item combinations. Pass & Play uses one device. For Online 1v1, host a room and share the code with a friend. Keep both tabs open. Reloading ends the match.</p>",
+        "<p>In Singleplayer, Easy sometimes guesses and plays one item at most. Medium uses the pulse counts and basic combinations. Hard plans around grid power, shields and item combinations. Pass & Play uses one device. For Online 1v1, host a room and share the code with a friend. Keep both tabs open. Reloading ends the match.</p>",
     );
 
   if (op === "pick")

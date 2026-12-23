@@ -2,6 +2,8 @@
 
 [Play on GitHub Pages](https://mgee-dev.github.io/dead-relay-play/)
 
+Route a hidden pulse to either signal grid. A Surge drains one power from the receiving grid. A Clear in your local buffer keeps control. Otherwise control passes to the other operator. Keep your grid online as the rival grid runs out of power.
+
 Choose Singleplayer for a computer opponent, or Pass & Play for two people sharing one screen. Pass the device when prompted and tap Show my turn. Use How to Play to see the item guide.
 
 For Online 1v1, choose Host with relay, set the rules and select Create room. Share the 12-character code privately. On a second device choose Online 1v1, enter the code and select Join game. The host can start a rematch after the game ends. Keep both tabs open and awake. Leaving or refreshing closes the room.
@@ -11,3 +13,5 @@ The host browser runs the game and holds both hands and the pulse order. Only th
 Online matches use only the HTTPS relay. The browsers encrypt the game packets with AES-GCM and pass them through the public Piping Server at ppng.io. This third-party service can see network metadata and may be unavailable. There is no paid account or automatic billing. The waiting room expires in five minutes. Local modes do not connect to the relay.
 
 GitHub Pages serves the root of main. No build step is needed. For local development serve the repository root with any static HTTP server. Three.js is bundled under the MIT licence in three/LICENSE.
+
+Run `node --test test.mjs` with Node 22.18 or later. The relay tests use an in-memory transport and do not contact the public service.

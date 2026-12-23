@@ -2,7 +2,11 @@ let ctx, music, master;
 export function audio(o) {
   if (!window.AudioContext) return;
   if (!ctx) {
-    ctx = new AudioContext();
+    try {
+      ctx = new AudioContext();
+    } catch {
+      return;
+    }
     master = ctx.createGain();
     master.connect(ctx.destination);
     music = ctx.createGain();
@@ -14,7 +18,7 @@ export function audio(o) {
       osc.start();
     }
   }
-  ctx.resume();
+  ctx.resume().catch(() => {});
   master.gain.value = o.Master / 100;
   music.gain.value = o.Music / 2000;
 }

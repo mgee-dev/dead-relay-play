@@ -1,4 +1,4 @@
-// Opt-in fallback for networks where the two browsers cannot establish WebRTC.
+// Relay-only transport for two browsers.
 // One encrypted packet per ephemeral pipe. No room code in URLs or message bodies.
 const bytes = new TextEncoder();
 const text = new TextDecoder();
@@ -15,6 +15,7 @@ export function relayRoom(code, host, callbacks) {
     connected = false,
     heartbeat,
     timer,
+    replyTimer,
     key,
     channel,
     incoming = 0,
@@ -27,6 +28,7 @@ export function relayRoom(code, host, callbacks) {
     closed = true;
     stop.abort();
     clearInterval(heartbeat);
+    clearTimeout(replyTimer);
     clearTimeout(timer);
     if (reason) callbacks.error(reason);
   }
@@ -34,6 +36,10 @@ export function relayRoom(code, host, callbacks) {
     end(
       "The HTTPS relay stopped responding. Keep both tabs open and create a new relay room.",
     );
+  }
+  function expectState() {
+    clearTimeout(replyTimer);
+    replyTimer = setTimeout(failed, 30000);
   }
   function path(sending, n) {
     return channel + "-" + (sending === host ? "h" : "g") + "-" + n;
@@ -50,17 +56,25 @@ export function relayRoom(code, host, callbacks) {
     const packet = new Uint8Array(12 + encrypted.byteLength);
     packet.set(iv);
     packet.set(new Uint8Array(encrypted), 12);
-    const response = await fetch(base + id, {
-      ...options,
-      method: "POST",
-      body: packet,
-      signal: stop.signal,
-    });
-    if (!response.ok) throw Error();
-    await response.text();
+    if (closed) return;
+    // A timed-out write may already have arrived. Never replay it.
+    const timeout = setTimeout(failed, 30000);
+    try {
+      const response = await fetch(base + id, {
+        ...options,
+        method: "POST",
+        body: packet,
+        signal: stop.signal,
+      });
+      if (!response.ok) throw Error();
+      await response.text();
+    } finally {
+      clearTimeout(timeout);
+    }
   }
   function send(msg) {
     if (closed) return false;
+    if (!host && msg.type === "move") expectState();
     lastSent = Date.now();
     const payload = JSON.stringify(msg);
     queue = queue.then(() => transmit(payload)).catch(failed);
@@ -77,10 +91,11 @@ export function relayRoom(code, host, callbacks) {
       } catch {
         if (closed) return;
         if (++failures > 3) throw Error();
+        if (failures === 1) callbacks.status?.("Relay interrupted · retrying…");
         await new Promise((resolve) => setTimeout(resolve, 1000 * failures));
         continue;
       }
-      failures = 0;
+      if (Number(response.headers.get("content-length")) > 8300) throw Error();
       const packet = new Uint8Array(await response.arrayBuffer());
       if (packet.length > 8300 || packet.length < 28) throw Error();
       const plain = await crypto.subtle.decrypt(
@@ -94,13 +109,20 @@ export function relayRoom(code, host, callbacks) {
       );
       const msg = JSON.parse(text.decode(plain));
       if (closed) return;
+      if (failures) callbacks.status?.("Relay restored");
+      failures = 0;
       incoming++;
       lastSeen = Date.now();
       if (!connected) {
         if (msg.type !== (host ? "hello" : "ready")) throw Error();
+        if (msg.version !== 2)
+          return end(
+            "Game versions differ. Refresh both tabs and create a new room.",
+          );
         clearTimeout(timer);
         connected = true;
-        if (host) send({ type: "ready" });
+        if (host) send({ type: "ready", version: 2 });
+        else expectState();
         heartbeat = setInterval(() => {
           if (Date.now() - lastSeen > 65000) failed();
           else if (Date.now() - lastSent >= 20000) send({ type: "ping" });
@@ -108,7 +130,10 @@ export function relayRoom(code, host, callbacks) {
         callbacks.connected();
       } else if (msg.type === "leave")
         return end("The other player left the room.");
-      else if (msg.type !== "ping") callbacks.message(msg);
+      else if (msg.type !== "ping") {
+        if (!host && msg.type === "state") clearTimeout(replyTimer);
+        callbacks.message(msg);
+      }
     }
   }
   async function open() {
@@ -152,7 +177,7 @@ export function relayRoom(code, host, callbacks) {
       host ? 300000 : 30000,
     );
     if (host) callbacks.ready(code);
-    else send({ type: "hello" });
+    else send({ type: "hello", version: 2 });
     await listen();
   }
   open().catch(failed);
@@ -163,7 +188,7 @@ export function relayRoom(code, host, callbacks) {
       if (!connected || closed) return end();
       send({ type: "leave" });
       queue.finally(() => end());
-      setTimeout(() => end(), 1800);
+      timer = setTimeout(() => end(), 1800);
     },
   };
 }

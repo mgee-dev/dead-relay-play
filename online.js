@@ -1,5 +1,5 @@
-import { relayRoom } from "./relay.js";
-import { tools } from "./game.js?v=limits1";
+import { relayRoom } from "./relay.js?v=signal1";
+import { tools } from "./game.js?v=signal1";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const token = (n) =>
@@ -57,6 +57,14 @@ function list(arr) {
   return arr;
 }
 export function readView(v) {
+  check(
+    v &&
+      typeof v === "object" &&
+      (v.phase === "end" || v.total >= 1) &&
+      v.bad <= v.total &&
+      v.max >= 1 &&
+      v.hand?.length <= 4,
+  );
   check(ids.includes(v.turn) && ["play", "end"].includes(v.phase));
   check(Array.isArray(v.players) && v.players.length === 2);
   check(
@@ -75,6 +83,7 @@ export function readView(v) {
   }));
   const item = v.item,
     e = v.effect;
+  if (e) check(ids.includes(e.grid) && typeof e.surge === "boolean");
   if (item) check(items.includes(item.name) && names.includes(item.actor));
   return {
     online: true,
@@ -95,7 +104,7 @@ export function readView(v) {
     mult: v.mult === 2 ? 2 : 1,
     skip: !!v.skip,
     inverted: !!v.inverted,
-    last: ["Safe", "Dangerous"].includes(v.last) ? v.last : null,
+    last: ["Clear", "Surge"].includes(v.last) ? v.last : null,
     itemLimit: number(v.itemLimit, 3) || Infinity,
     item: item
       ? {
@@ -106,10 +115,9 @@ export function readView(v) {
       : null,
     effect: e
       ? {
-          opponent: !!e.opponent,
-          ownTurn: !!e.ownTurn,
-          live: !!e.live,
-          damage: number(e.damage, 2),
+          grid: e.grid,
+          surge: e.surge,
+          loss: number(e.loss, 2),
         }
       : null,
   };

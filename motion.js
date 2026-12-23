@@ -5,13 +5,12 @@ export function createMotion() {
   const sheet = new Image(),
     idle = new Image();
   idle.src = new URL("./assets/idle.webp", import.meta.url).href;
-  let paused = false,
-    reduced = false,
-    slow = false;
+  let reduced = false,
+    slow = false,
+    loaded = false;
   // Only repaint the robot's part of the table between turns.
   function idleFrame() {
-    if (document.hidden || paused || reduced || !loaded || !idle.naturalWidth)
-      return;
+    if (document.hidden || reduced || !loaded || !idle.naturalWidth) return;
     const i = Math.floor((performance.now() * 60) / 5000) % 60;
     ctx.drawImage(
       idle,
@@ -31,12 +30,6 @@ export function createMotion() {
     if (!reduced) loop = setInterval(idleFrame, slow ? 166 : 83);
   }
   schedule();
-  const short = new Image();
-  let cut = false;
-  short.onload = () => {
-    if (cut) paint(frame);
-  };
-  short.src = new URL("./assets/short.webp?v=room1", import.meta.url).href;
   const props = document.createElement("div");
   props.className = "table-props";
   root.replaceChildren(canvas, props);
@@ -47,45 +40,19 @@ export function createMotion() {
   };
   const observer = new ResizeObserver(syncProps);
   observer.observe(canvas);
-  let timers = [],
-    frame = 0,
-    raised = false,
-    loaded = false;
-  function paint(i) {
-    frame = i;
-    if (!loaded) return;
-    const w = canvas.width,
-      h = canvas.height;
-    ctx.drawImage(
-      cut && short.naturalWidth ? short : sheet,
-      (i % 6) * w,
-      Math.floor(i / 6) * h,
-      w,
-      h,
-      0,
-      0,
-      w,
-      h,
-    );
-    canvas.dataset.frame = String(i);
+  function paint() {
+    if (loaded) ctx.drawImage(sheet, 0, 0);
   }
   sheet.onload = () => {
-    canvas.width = sheet.naturalWidth / 6;
-    canvas.height = sheet.naturalHeight / 6;
+    canvas.width = sheet.naturalWidth;
+    canvas.height = sheet.naturalHeight;
     loaded = true;
-    paint(frame);
+    paint();
+    syncProps();
     canvas.dataset.rendered = "true";
   };
   sheet.onerror = () => root.classList.add("fallback");
-  sheet.src = new URL("./assets/motion.webp?v=room1", import.meta.url).href;
-  function reset() {
-    timers.forEach(clearTimeout);
-    timers = [];
-  }
-  function sequence(first, count, delay, step) {
-    for (let j = 0; j < count; j++)
-      timers.push(setTimeout(() => paint(first + j), delay + j * step));
-  }
+  sheet.src = new URL("./assets/hub.webp", import.meta.url).href;
   return {
     update(o, g) {
       props.replaceChildren();
@@ -105,11 +72,7 @@ export function createMotion() {
         reduced = o["Reduced motion"];
         slow = o["Low performance"];
         schedule();
-        if (reduced) paint(frame);
-      }
-      if (cut !== (g?.mult === 2)) {
-        cut = g?.mult === 2;
-        paint(frame);
+        if (reduced) paint();
       }
     },
     pickup(name) {
@@ -131,30 +94,6 @@ export function createMotion() {
         );
       });
       return img ? { name: img.dataset.name, src: img.src } : null;
-    },
-    beginPulse(lift, away) {
-      props.hidden = true;
-      paused = true;
-      reset();
-      raised = lift;
-      if (lift) sequence(1, 10, 60, 61);
-      if (away) sequence(25, 11, 50, 55);
-    },
-    returnToTable() {
-      for (let j = 0; j < 10; j++)
-        timers.push(setTimeout(() => paint(34 - j), 40 + j * 42));
-    },
-    impact(live) {
-      reset();
-      if (!raised) return;
-      if (live) sequence(18, 7, 0, 40);
-      sequence(11, 7, 250, 70);
-    },
-    settle() {
-      props.hidden = false;
-      reset();
-      paint(0);
-      paused = false;
     },
   };
 }
