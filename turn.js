@@ -1,11 +1,11 @@
-import { canChain } from "./game.js?v=signal1";
+import { canChain } from "./game.js?v=balance1";
 const items = {
   "Repair Pack": [
     "Restore 1 power",
     "M3 7h18v14H3z M8 7V3h8v4 M12 10v8m-4-4h8",
   ],
   "Unstable Battery": [
-    "Rare · 50% gain 2 power, 50% lose 1 power",
+    "Rare · 2 in 3 gain up to 2 power, 1 in 3 lose 1",
     "M6 5h12v16H6z M10 2h4 M13 8l-4 6h6l-4 5",
   ],
   Spyglass: [
@@ -17,7 +17,7 @@ const items = {
     "M12 2l9 4v6q-1 6-9 10-8-4-9-10V6z M8 12l3 3 5-6",
   ],
   Discard: [
-    "Remove the next pulse without using it",
+    "Remove a pulse and privately scan the next. Needs 2 pulses.",
     "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   ],
   Amplifier: [
@@ -25,11 +25,11 @@ const items = {
     "M4 19V9h3v10z M11 19V3h3v16z M18 19V6h3v13z",
   ],
   Jammer: [
-    "Play first to keep control after firing a pulse. Only Inverter can follow.",
+    "Keep control after routing. Pair with just one Shield, Inverter or recovery item, in either order.",
     "M4 4l16 16M4 12a8 8 0 0 1 8-8M20 12a8 8 0 0 1-8 8",
   ],
   Inverter: [
-    "Flip the next pulse without revealing it. After Jammer, this ends item use.",
+    "Swap Clear and Surge on the next pulse. Flip before amplifying.",
     "M3 8h18l-5-5 M21 16H3l5 5",
   ],
   Steal: [
@@ -73,7 +73,11 @@ export function turnPanel(g, me, turn, btn) {
     ? "Next pulse hidden"
     : known == null
       ? Math.round((g.bad / g.total) * 100) + "% surge chance"
-      : (g.peek != null ? "Spyglass · " : "") +
+      : (g.peek != null
+          ? g.used.includes("Discard")
+            ? "Discard · "
+            : "Spyglass · "
+          : "") +
         "Next pulse · " +
         (known ? "Surge" : "Clear");
   html +=
@@ -83,9 +87,9 @@ export function turnPanel(g, me, turn, btn) {
     tip +
     "</div>";
   const available = g.hand.filter((a) => canChain(g, g.peek, a));
-  if (g.used.includes("Jammer") && g.used.includes("Inverter"))
+  if (g.used.includes("Jammer") && g.used.length === 2)
     html +=
-      '<strong class="boost">Jammer + Inverter · No more items this turn</strong>';
+      '<strong class="boost">Jammer paired · Route to keep control</strong>';
   else if (g.used.length >= g.itemLimit && g.hand.length)
     html += '<strong class="boost">Item limit reached for this turn</strong>';
   if (g.mult === 2)
@@ -122,7 +126,7 @@ export function turnPanel(g, me, turn, btn) {
           "<i>" +
           (blocked ||
             (a === "Unstable Battery" && me.hp === 1
-              ? "Rare · 50% gain 2 power, 50% grid offline"
+              ? "Rare · 2 in 3 gain up to 2 power, 1 in 3 go offline"
               : desc)) +
           "</i></span>",
         a === "Spyglass" || a === "Repair Pack"

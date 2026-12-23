@@ -1,5 +1,6 @@
 // Relay-only transport for two browsers.
 // One encrypted packet per ephemeral pipe. No room code in URLs or message bodies.
+const version = 3;
 const bytes = new TextEncoder();
 const text = new TextDecoder();
 const base = "https://ppng.io/dr-";
@@ -115,13 +116,13 @@ export function relayRoom(code, host, callbacks) {
       lastSeen = Date.now();
       if (!connected) {
         if (msg.type !== (host ? "hello" : "ready")) throw Error();
-        if (msg.version !== 2)
+        if (msg.version !== version)
           return end(
             "Game versions differ. Refresh both tabs and create a new room.",
           );
         clearTimeout(timer);
         connected = true;
-        if (host) send({ type: "ready", version: 2 });
+        if (host) send({ type: "ready", version });
         else expectState();
         heartbeat = setInterval(() => {
           if (Date.now() - lastSeen > 65000) failed();
@@ -177,7 +178,7 @@ export function relayRoom(code, host, callbacks) {
       host ? 300000 : 30000,
     );
     if (host) callbacks.ready(code);
-    else send({ type: "hello", version: 2 });
+    else send({ type: "hello", version });
     await listen();
   }
   open().catch(failed);

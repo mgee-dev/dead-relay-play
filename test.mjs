@@ -195,3 +195,128 @@ test(
     assert.equal(guest.send({ type: "move" }), false);
   },
 );
+
+test("Jammer pairs either way with exactly one support item, even on unlimited turns", () => {
+  for (const support of [
+    "Shield",
+    "Repair Pack",
+    "Unstable Battery",
+    "Inverter",
+  ]) {
+    for (const pair of [
+      ["Jammer", support],
+      [support, "Jammer"],
+    ]) {
+      const r = match([...pair, "Amplifier", "Spyglass"]);
+      r.itemLimit = Infinity;
+      r.players[0].hp = 4;
+      for (const item of pair)
+        assert.ok(act(r, r.players[0], item, "two", () => 1));
+      assert.equal(play(r, "Amplifier"), false);
+      assert.equal(play(r, "Spyglass"), false);
+      play(r, "Route");
+      assert.equal(r.turn, "one");
+      assert.equal(r.skip, false);
+    }
+  }
+  const r = match(["Shield", "Jammer"]);
+  r.itemLimit = 1;
+  assert.ok(play(r, "Shield"));
+  assert.equal(play(r, "Jammer"), false);
+});
+
+test("discard privately scans the replacement and permits a tactical follow-up", () => {
+  const r = match(["Discard", "Spyglass", "Amplifier"], [false, true, false]);
+  assert.ok(play(r, "Discard"));
+  assert.equal(r.players[0].peek, true);
+  assert.equal(readView(guestView(r)).peek, null);
+  assert.equal(play(r, "Spyglass"), false);
+  assert.ok(play(r, "Amplifier"));
+  play(r, "Route");
+  assert.equal(r.players[1].hp, 4);
+  assert.equal(r.players[0].peek, null);
+  r.players[1].hand = ["Discard"];
+  r.pulses = [true, false, true];
+  assert.ok(act(r, r.players[1], "Discard"));
+  assert.equal(readView(guestView(r)).peek, false);
+});
+
+test("opening sets stay varied and free of refill-only items across presets", () => {
+  const r = match();
+  for (let n = 0; n <= 4; n++) {
+    r.startItems = n;
+    let last;
+    for (let i = 0; i < 20; i++) {
+      start(r);
+      const sets = r.players.map((p) => p.hand.slice().sort().join("|"));
+      if (n) {
+        assert.notEqual(...sets);
+        assert.notEqual(sets[0], last);
+      }
+      last = sets[0];
+      for (const { hand } of r.players) {
+        assert.equal(new Set(hand).size, n);
+        assert.ok(
+          !hand.some((x) =>
+            ["Steal", "Repair Pack", "Unstable Battery"].includes(x),
+          ),
+        );
+        if (n === 2)
+          assert.ok(!(hand.includes("Discard") && hand.includes("Spyglass")));
+      }
+    }
+  }
+});
+
+test("refills respect capacity, carry-over, one-power games and the automatic rate", () => {
+  const r = match();
+  r.max = 1;
+  r.startItems = 0;
+  r.refill = 4;
+  for (let i = 0; i < 20; i++) {
+    start(r);
+    r.pulses = [false];
+    play(r, "Route");
+    for (const p of r.players) {
+      assert.equal(new Set(p.hand).size, 4);
+      assert.ok(
+        !p.hand.includes("Repair Pack") && !p.hand.includes("Unstable Battery"),
+      );
+    }
+  }
+  r.refill = null;
+  start(r);
+  for (let round = 2; round <= 6; round++) {
+    r.pulses = [false];
+    r.players[0].hand = ["Shield"];
+    play(r, "Route", "one");
+    assert.equal(r.players[0].hand.length, 3);
+    assert.equal(r.players[0].hand[0], "Shield");
+    assert.equal(r.players[1].hand.length, Math.min(4, (round - 1) * 2));
+  }
+});
+
+test("battery has two positive outcomes and a real downside, capped at grid maximum", () => {
+  for (const roll of [0, 1, 2]) {
+    const r = match(["Unstable Battery", "Repair Pack"]);
+    const p = r.players[0];
+    p.hp = 5;
+    assert.ok(
+      act(r, p, "Unstable Battery", null, (n) => {
+        assert.equal(n, 3);
+        return roll;
+      }),
+    );
+    assert.equal(p.hp, roll === 0 ? 4 : 6);
+    assert.equal(play(r, "Repair Pack"), false);
+  }
+});
+
+test("Hard can close out a clear queue using the public counts and a two-item combo", () => {
+  const r = match(["Inverter", "Amplifier"], [false, false]);
+  r.difficulty = "Hard";
+  r.players[1].hp = 2;
+  for (let i = 0; i < 3; i++) bot(r, r.players[0]);
+  assert.equal(r.phase, "end");
+  assert.equal(r.winner, "Host");
+});
