@@ -1,8 +1,11 @@
-import { canChain } from "./game.js?v=limits1";
+import { canChain } from "./game.js?v=signal1";
 const items = {
-  "Repair Pack": ["Restore 1 HP", "M3 7h18v14H3z M8 7V3h8v4 M12 10v8m-4-4h8"],
+  "Repair Pack": [
+    "Restore 1 power",
+    "M3 7h18v14H3z M8 7V3h8v4 M12 10v8m-4-4h8",
+  ],
   "Unstable Battery": [
-    "Rare · 50% gain 2 HP, 50% lose 1 HP",
+    "Rare · 50% gain 2 power, 50% lose 1 power",
     "M6 5h12v16H6z M10 2h4 M13 8l-4 6h6l-4 5",
   ],
   Spyglass: [
@@ -10,23 +13,23 @@ const items = {
     "M15 15l6 6 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M6 10q0-4 4-4",
   ],
   Shield: [
-    "Block one Dangerous pulse",
+    "Block one surge",
     "M12 2l9 4v6q-1 6-9 10-8-4-9-10V6z M8 12l3 3 5-6",
   ],
   Discard: [
     "Remove the next pulse without using it",
     "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   ],
-  Handsaw: [
-    "Next pulse deals 2 damage if Dangerous",
-    "M2 4h17v5l-2 2-2-2-2 2-2-2-2 2-2-2-2 2-3-3z M19 4h3v14h-4l-2-5 3-4",
+  Amplifier: [
+    "Next pulse costs 2 power if it surges",
+    "M4 19V9h3v10z M11 19V3h3v16z M18 19V6h3v13z",
   ],
-  Handcuff: [
-    "Play first to skip the next player. Only Inverter can follow.",
-    "M10 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M22 9a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M9 13l6-3",
+  Jammer: [
+    "Play first to keep control after routing. Only Inverter can follow.",
+    "M4 4l16 16M4 12a8 8 0 0 1 8-8M20 12a8 8 0 0 1-8 8",
   ],
   Inverter: [
-    "Flip the next pulse without revealing it. After Handcuff, this ends item use.",
+    "Flip the next pulse without revealing it. After Jammer, this ends item use.",
     "M3 8h18l-5-5 M21 16H3l5 5",
   ],
   Steal: [
@@ -43,39 +46,36 @@ export function turnPanel(g, me, turn, btn) {
   const known = g.inverted
     ? null
     : (g.peek ?? (g.bad === 0 ? false : g.bad === g.total ? true : null));
-  const damage = g.mult;
+  const loss = g.mult;
   let html =
     '<div class="odds"><div><b>' +
     (g.total - g.bad) +
-    " Safe</b> 0 damage</div><div><b>" +
+    " Clear</b> No loss</div><div><b>" +
     g.bad +
-    " Dangerous</b> −" +
-    damage +
-    " HP</div></div>";
+    " Surge</b> −" +
+    loss +
+    " power</div></div>";
   if (g.inverted)
     html +=
-      '<div class="flip">Inverter · +1 Safe or +1 Dangerous<br>Counts above are from before the flip. One pulse switched sides.</div>';
-  if (!me.hp)
-    return html + "<p>You’re out. Watch until the last player wins.</p>";
+      '<div class="flip">Inverter · +1 Clear or +1 Surge<br>Counts above are from before the flip. One pulse switched sides.</div>';
+  if (!me.hp) return html + "<p>Your grid is offline.</p>";
   if (!turn)
-    return (
-      html + "<p>Keep your health above zero. The last player left wins.</p>"
-    );
+    return html + "<p>Waiting for the other grid to route a pulse.</p>";
   const tip =
     known === true
-      ? "Send it to a rival. A shield blocks damage."
+      ? "Route to the rival grid. A shield blocks one surge."
       : known === false
-        ? "Take it yourself to play again. No damage."
+        ? "Buffer it to keep control. No power lost."
         : g.hand.includes("Spyglass") && canChain(g, g.peek, "Spyglass")
           ? "Try the Spyglass first. It shows you the next pulse."
-          : "Think it’s Safe? Take it to go again. Otherwise send it to a rival.";
+          : "Buffer a clear pulse for another turn. Send surges to the rival grid.";
   const title = g.inverted
     ? "Next pulse hidden"
     : known == null
-      ? Math.round((g.bad / g.total) * 100) + "% chance of danger"
+      ? Math.round((g.bad / g.total) * 100) + "% surge chance"
       : (g.peek != null ? "Spyglass · " : "") +
-        "Next pulse is " +
-        (known ? "Dangerous" : "Safe");
+        "Next pulse · " +
+        (known ? "Surge" : "Clear");
   html +=
     '<div class="hint" aria-live="polite"><strong>' +
     title +
@@ -83,14 +83,14 @@ export function turnPanel(g, me, turn, btn) {
     tip +
     "</div>";
   const available = g.hand.filter((a) => canChain(g, g.peek, a));
-  if (g.used.includes("Handcuff") && g.used.includes("Inverter"))
+  if (g.used.includes("Jammer") && g.used.includes("Inverter"))
     html +=
-      '<strong class="boost">Handcuff + Inverter · No more items this turn</strong>';
+      '<strong class="boost">Jammer + Inverter · No more items this turn</strong>';
   else if (g.used.length >= g.itemLimit && g.hand.length)
     html += '<strong class="boost">Item limit reached for this turn</strong>';
   if (g.mult === 2)
     html +=
-      '<strong class="boost">Handsaw active · 2 damage if Dangerous</strong>';
+      '<strong class="boost">Amplifier active · Surge costs 2 power</strong>';
   if (available.length) {
     html +=
       "<small>" +
@@ -104,7 +104,7 @@ export function turnPanel(g, me, turn, btn) {
       const count = g.hand.filter((x) => x === a).length;
       const blocked =
         (a === "Repair Pack" || a === "Unstable Battery") && me.hp === g.max
-          ? "Already at full health"
+          ? "Grid at full power"
           : a === "Steal" && !rivals.some((x) => x.count)
             ? "No rival has an item"
             : a === "Shield" && me.shield
@@ -122,7 +122,7 @@ export function turnPanel(g, me, turn, btn) {
           "<i>" +
           (blocked ||
             (a === "Unstable Battery" && me.hp === 1
-              ? "Rare · 50% gain 2 HP, 50% eliminated"
+              ? "Rare · 50% gain 2 power, 50% grid offline"
               : desc)) +
           "</i></span>",
         a === "Spyglass" || a === "Repair Pack"
@@ -139,13 +139,13 @@ export function turnPanel(g, me, turn, btn) {
   html +=
     "<small>" +
     (available.length ? "2 · " : "") +
-    'Who gets the pulse?</small><div class="choices">';
+    'Route pulse</small><div class="choices">';
   for (const p of [me, ...rivals]) {
     const suggested =
       known !== null && (known ? p !== me && !p.shield : p === me);
     html += btn(
       "give",
-      p === me ? "Take it myself" : "Send to " + p.name,
+      p === me ? "Local buffer" : "Grid · " + p.name,
       suggested ? "hot" : "",
       p.id,
     );

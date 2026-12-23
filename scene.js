@@ -61,32 +61,16 @@ function prop(name) {
       b(wood, 0, 0.12, 0.4, 0.14, 0.13, 0.62);
       b(gold, 0, 0.12, 0.18, 0.18, 0.15, 0.1);
       break;
-    case "Handsaw": {
-      const blade = [
-        [-0.32, -0.55],
-        [0.22, -0.55],
-        [0.22, 0.38],
-      ];
-      for (let i = 0; i < 10; i++)
-        blade.push(
-          [-0.1 - i * 0.018, 0.38 - i * 0.09],
-          [-0.03 - i * 0.018, 0.33 - i * 0.09],
-        );
-      shape(g, 0xbdbbb1, blade, 0.055, 0.05);
-      b(wood, 0, 0.13, -0.56, 0.76, 0.18, 0.16);
-      b(wood, 0, 0.13, -0.25, 0.76, 0.18, 0.13);
-      for (const x of [-0.31, 0.31]) {
-        b(wood, x, 0.13, -0.4, 0.15, 0.18, 0.38);
-        b(gold, x, 0.235, -0.41, 0.04, 0.028, 0.04, round);
+    case "Amplifier":
+      b(black, 0, 0.11, 0, 0.94, 0.22, 1);
+      for (let i = -1; i <= 1; i++) {
+        b(gold, i * 0.27, 0.32, 0, 0.1, 0.36, 0.1, round);
+        b(0x71ffdb, i * 0.27, 0.53, 0, 0.085, 0.07, 0.085, round);
       }
       break;
-    }
-    case "Handcuff":
-      for (const z of [-0.37, 0.37]) {
-        ring(g, 0, z, 0.25, iron);
-        b(black, 0, 0.13, z * 0.37, 0.2, 0.14, 0.16);
-      }
-      ring(g, 0, 0, 0.086, gold);
+    case "Jammer":
+      b(iron, 0, 0.17, 0, 0.52, 0.3, 0.52, round);
+      for (const x of [-0.22, 0, 0.22]) b(red, x, 0.4, 0, 0.1, 0.09, 0.63);
       break;
     case "Shield":
       shape(
@@ -183,9 +167,9 @@ export function create() {
   studio.add(sun, new T.AmbientLight(0xffffff, 1.3));
   r.setSize(80, 80);
   for (const n of [
-    "Handsaw",
+    "Amplifier",
     "Spyglass",
-    "Handcuff",
+    "Jammer",
     "Inverter",
     "Steal",
     "Shield",
@@ -232,122 +216,60 @@ export function create() {
     b(wood, 3.61 * i, 0, 0, 0.22, 0.26, 10.42);
     b(wood, 0, 0, 5.1 * i, 7, 0.26, 0.22);
   }
-  const gun = new T.Group();
-  s.add(gun);
-  shape(
-    gun,
-    wood,
-    [
-      [-0.29, 2.65],
-      [0.34, 2.65],
-      [0.19, 1.46],
-      [0.08, 1.2],
-      [0.15, 0.77],
-      [-0.13, 0.7],
-      [-0.27, 1.35],
-    ],
-    0.28,
-    0.06,
-  );
-  mesh(gun, black, 0.02, 0.2, 2.68, 0.66, 0.33, 0.1);
-  mesh(gun, 0x302e2c, 0, 0.22, 0.24, 0.38, 0.37, 1.17);
-  mesh(gun, iron, 0, 0.414, 0.32, 0.27, 0.02, 0.56);
-  const front = new T.Group();
-  gun.add(front);
-  const short = new T.Group();
-  gun.add(short);
-  short.visible = false;
-  for (const x of [-0.09, 0.09]) {
-    mesh(short, iron, x, 0.26, -0.83, 0.105, 1.36, 0.105, round).rotation.x =
-      Math.PI / 2;
-    mesh(short, black, x, 0.26, -1.515, 0.078, 0.014, 0.078, round).rotation.x =
-      Math.PI / 2;
-  }
-  mesh(short, wood, 0, 0.17, -0.86, 0.48, 0.32, 0.79);
-  for (const x of [-0.09, 0.09])
-    mesh(front, black, x, 0.26, -1.51, 0.104, 2.72, 0.105, round).rotation.x =
-      Math.PI / 2;
-  mesh(front, wood, 0, 0.17, -1.12, 0.48, 0.32, 1.31);
-  for (let i = 0; i < 7; i++)
-    mesh(
-      i < 5 ? gun : front,
-      0x502818,
-      0,
-      0.18,
-      -0.68 - i * 0.14,
-      0.49,
-      0.33,
-      0.036,
-    );
-  gun.rotation.y = -0.33;
-  const gloves = new T.Group();
-  gun.add(gloves);
+  // Signal hub with two independent output buses.
+  const hub = new T.Group();
+  s.add(hub);
+  hub.position.z = 0.28;
+  const node = (...args) => mesh(hub, ...args);
+  const lamp = new T.MeshBasicMaterial({ color: 0x72ffe0 });
   for (const side of [-1, 1]) {
-    const z = side < 0 ? -0.95 : 0.83;
-    const glove = new T.Group();
-    glove.position.set(side * 0.18, 0.04, z);
-    gloves.add(glove);
-    mesh(glove, 0x332c28, side * 0.09, 0, 0, 0.28, 0.24, 0.45, orb);
-    for (let j = 0; j < 4; j++) {
-      mesh(
-        glove,
-        0x463c34,
-        side * 0.095,
-        0.14,
-        j * 0.14 - 0.22,
-        0.112,
-        0.18,
-        0.086,
-        orb,
-      );
-    }
-    mesh(
-      glove,
-      0x362e29,
-      -side * 0.11,
-      0.16,
-      0.16,
-      0.13,
-      0.13,
-      0.26,
-      orb,
-    ).rotation.y = -side * 0.55;
-    mesh(glove, black, side * 0.22, -0.14, 0.26, 0.29, 0.18, 0.26, orb);
-    const sleeve = mesh(
-      glove,
-      0x422522,
-      side * 0.93,
-      -0.69,
-      1.33,
-      0.34,
-      2.5,
-      0.34,
-      round,
-    );
-    sleeve.quaternion.setFromUnitVectors(
-      new T.Vector3(0, 1, 0),
-      new T.Vector3(side * 0.7, -0.55, 1.07).normalize(),
-    );
+    for (const x of [-0.22, 0, 0.22])
+      node(0xa37d45, x, 0.024, side * 1.98, 0.075, 0.04, 1.92);
+    node(black, 0, 0.12, side * 2.95, 1.38, 0.23, 0.46);
+    for (let i = -2; i <= 2; i++)
+      node(white, i * 0.22, 0.25, side * 2.95, 0.13, 0.04, 0.18).material =
+        lamp;
   }
-  const glow = new T.PointLight(0xffb34e, 0, 6);
-  glow.position.set(0, 0.27, -3.1);
-  gun.add(glow);
-  const burst = mesh(gun, white, 0, 0.27, -3.13, 0.25, 0.25, 0.46, orb);
-  burst.material = new T.MeshBasicMaterial({ color: 0xffdd92 });
-  burst.castShadow = false;
-  let raised = false,
-    away = false,
-    returning = Infinity,
-    fired = false,
-    impactTime = -5000;
-  const wall = new T.CanvasTexture(bulkhead());
-  wall.colorSpace = T.SRGBColorSpace;
-  const room = new T.Mesh(
-    new T.PlaneGeometry(26, 13),
-    new T.MeshBasicMaterial({ map: wall }),
+  node(black, 0, 0.13, 0, 1.22, 0.26, 1.22, round);
+  node(iron, 0, 0.29, 0, 1.06, 0.1, 1.06, round);
+  node(black, 0, 0.36, 0, 0.96, 0.08, 0.96, round);
+  node(
+    white,
+    0,
+    0.43,
+    0,
+    1,
+    1,
+    1,
+    new T.TorusGeometry(0.77, 0.038, 6, 32),
+  ).rotation.x = Math.PI / 2;
+  const core = node(
+    white,
+    0,
+    0.76,
+    0,
+    0.42,
+    0.52,
+    0.42,
+    new T.OctahedronGeometry(),
   );
-  room.position.set(0, 1.4, -9);
-  s.add(room);
+  core.material = lamp;
+  for (let i = 0; i < 12; i++) {
+    const theta = (i * Math.PI) / 6;
+    const pin = node(
+      gold,
+      Math.sin(theta) * 1.11,
+      0.28,
+      Math.cos(theta) * 1.11,
+      0.085,
+      0.09,
+      0.18,
+    );
+    pin.rotation.y = theta;
+  }
+  let last = 0,
+    dirty = true,
+    opt = {};
   const dealer = new T.Group();
   s.add(dealer);
   dealer.position.set(0, 0, -5.95);
@@ -406,11 +328,9 @@ export function create() {
   const edge = new T.DirectionalLight(0x76dfdf, 1.6);
   edge.position.set(4, 3, -6);
   s.add(key, rim, edge, new T.HemisphereLight(0xc5dbff, 0x42271e, 0.77));
-  let opt = {},
-    pulse = -2000,
-    last = 0;
   const root = canvas.parentElement;
   function resize() {
+    dirty = true;
     const tablet = !!getComputedStyle(root).getPropertyValue("--tablet"),
       w = tablet ? root.clientWidth : innerWidth,
       small = tablet || w <= 900,
@@ -431,23 +351,18 @@ export function create() {
   const observer = new ResizeObserver(resize);
   observer.observe(root);
   r.setAnimationLoop((t) => {
-    if (document.hidden || t - last < (opt["Low performance"] ? 65 : 32))
+    if (
+      document.hidden ||
+      (!dirty && opt["Reduced motion"]) ||
+      t - last < (opt["Low performance"] ? 65 : 32)
+    )
       return;
+    dirty = false;
     last = t;
     const a = opt["Reduced motion"] || !opt.Camera ? 0 : Math.sin(t * 0.00063);
     const smooth = (x) => T.MathUtils.smoothstep(x, 0, 1);
-    const elapsed = t - impactTime;
-    const lift = raised
-      ? smooth((t - pulse) / 610) * (1 - smooth((elapsed - 230) / 450))
-      : 0;
-    const kick =
-      fired && raised && elapsed >= 0
-        ? Math.sin(Math.min(1, elapsed / 320) * Math.PI) *
-          Math.exp(-elapsed / 210)
-        : 0;
-    const zoom = opt.Camera ? lift : 0;
-    cam.position.set(0.09 * a, 4.58 - 1.33 * zoom, 7.3 - zoom);
-    cam.lookAt(0, 0.5 + 1.14 * zoom, -0.72 - 3.28 * zoom);
+    cam.position.set(0.09 * a, 4.58, 7.3);
+    cam.lookAt(0, 0.5, -0.72);
     const still = opt["Reduced motion"];
     const phase = still ? 0 : (t % 5000) / 5000;
     const breath = Math.sin(phase * Math.PI * 2);
@@ -459,48 +374,20 @@ export function create() {
       1 - Math.abs(phase - 0.24) / 0.029,
       1 - Math.abs(phase - 0.82) / 0.024,
     );
-    const recoil = still ? 0 : kick;
-    head.position.set(
-      0.06 * breath,
-      1.42 + 0.06 * breath + 0.09 * recoil,
-      -0.5 * recoil,
-    );
+    core.rotation.y = still ? 0 : t * 0.001;
+    core.position.y = 0.83 + 0.08 * breath;
+    head.position.set(0.06 * breath, 1.42 + 0.06 * breath, 0);
     head.rotation.set(
-      0.04 * breath - 0.5 * recoil,
+      0.04 * breath,
       -0.21 * glance + 0.12 * tilt,
-      0.17 * tilt - 0.06 * glance + 0.22 * recoil,
+      0.17 * tilt - 0.06 * glance,
     );
     chest.scale.y = 1.1 + 0.045 * breath;
     eyes.forEach((eye, i) => {
       eye.position.x = (i ? 1 : -1) * 0.31 - 0.043 * glance + 0.023 * tilt;
-      eye.scale.y = 0.098 * Math.max(0.015, 1 - blink - 1.7 * recoil);
+      eye.scale.y = 0.098 * Math.max(0.015, 1 - blink);
     });
     rim.intensity = 30 + breath * 3;
-    gun.position.set(
-      0.43 * lift,
-      2.04 * lift + 0.1 * kick,
-      3.16 * lift + 0.34 * kick,
-    );
-    gun.rotation.set(
-      -0.105 * lift + 0.21 * kick,
-      -0.33 + 0.39 * lift,
-      0.09 * Math.sin(lift * Math.PI),
-    );
-    gloves.visible = lift > 0.18;
-    if (away) {
-      const progress =
-        smooth((t - pulse) / 600) * (1 - smooth((t - returning) / 450));
-      const tilt = smooth(progress / 0.58);
-      const pitch = 1.43 * tilt;
-      // Keep the stock above the felt as the barrel tips up, then lift clear.
-      const height =
-        2.8 * Math.sin(pitch) + 5.6 * smooth((progress - 0.42) / 0.58);
-      gun.rotation.set(pitch, -0.33 * (1 - tilt), 0);
-      gun.position.set(0, height, 0);
-    }
-    burst.visible = fired && raised && elapsed >= 0 && elapsed < 100;
-    glow.intensity = burst.visible ? 25 : 0;
-    dealer.rotation.x = -recoil * 0.24;
     r.render(s, cam);
     canvas.dataset.rendered = "true";
   });
@@ -524,6 +411,7 @@ export function create() {
         size: rect.height * 0.218,
         hide: () => {
           model.visible = false;
+          dirty = true;
         },
       };
     },
@@ -542,32 +430,13 @@ export function create() {
           return { name, src: icons[name] };
       }
     },
-    beginPulse(lift, moveAway = false) {
-      away = moveAway;
-      returning = Infinity;
-      raised = !!lift;
-      fired = false;
-      impactTime = Infinity;
-      pulse = performance.now();
-    },
-    impact(live) {
-      impactTime = performance.now();
-      fired = live;
-    },
-    returnToTable() {
-      returning = performance.now();
-    },
-    settle() {
-      away = false;
-      raised = false;
-      fired = false;
-    },
     update(o, g) {
-      short.visible = g?.mult === 2;
-      front.visible = !short.visible;
-      glow.position.z = burst.position.z = short.visible ? -1.69 : -3.13;
+      dirty = true;
+      lamp.color.set(
+        g?.mult === 2 ? 0xffb745 : g?.inverted ? 0xc699ff : 0x72ffe0,
+      );
       const change =
-        !opt.Master ||
+        opt.Graphics === undefined ||
         opt.Graphics !== o.Graphics ||
         opt["Low performance"] !== o["Low performance"];
       opt = { ...o };
@@ -578,7 +447,7 @@ export function create() {
         ? g.covered || g.phase === "end"
           ? []
           : [...new Set(g.hand)]
-        : ["Spyglass", "Handsaw", "Handcuff", "Repair Pack"];
+        : ["Spyglass", "Amplifier", "Jammer", "Repair Pack"];
       list.forEach((n, i) => {
         const m = models[n];
         m.visible = true;

@@ -9,11 +9,11 @@ function rand(n) {
 const tools = [
   "Spyglass",
   "Discard",
-  "Handcuff",
+  "Jammer",
   "Inverter",
   "Steal",
   "Shield",
-  "Handsaw",
+  "Amplifier",
   "Repair Pack",
 ];
 function drawItem(random = rand, held = [], recent = []) {
@@ -29,10 +29,12 @@ function drawItem(random = rand, held = [], recent = []) {
 
 // Compare whole sets, so reordering the same items never counts as a new deal.
 const starters = tools.filter((item) => item !== "Repair Pack");
-const historyKey = "dead-relay.openings.v1";
+const historyKey = "dead-relay.openings.v2";
 let openings = {};
 try {
-  openings = JSON.parse(localStorage.getItem(historyKey)) || {};
+  const saved = JSON.parse(localStorage.getItem(historyKey));
+  if (saved && typeof saved === "object" && !Array.isArray(saved))
+    openings = saved;
 } catch {
   /* Keep in-memory history if storage is unavailable. */
 }
@@ -40,7 +42,9 @@ try {
 function openingHand(count, seat, dealt) {
   if (!count) return [];
   const key = seat + "-" + count;
-  const recent = openings[key] ?? (count === 2 ? ["Handsaw|Spyglass"] : []);
+  const recent = Array.isArray(openings[key])
+    ? openings[key].filter((x) => typeof x === "string").slice(0, 4)
+    : [];
   const previous = recent[0]?.split("|") ?? [];
   const choices = [];
   function collect(from, hand) {
@@ -109,6 +113,7 @@ function start(r) {
     log: [],
     inverted: false,
     item: null,
+    effect: null,
     used: [],
     mult: 1,
     skip: false,
@@ -137,9 +142,9 @@ export function canChain(r, peek, action) {
   const used = r.used;
   if (used.length >= (r.itemLimit ?? 3) || used.includes(action)) return false;
   // Check the whole turn so an intervening item cannot bypass a restriction.
-  if (used.includes("Handcuff"))
+  if (used.includes("Jammer"))
     return used.length === 1 && action === "Inverter";
-  if (action === "Handcuff") return used.length === 0;
+  if (action === "Jammer") return used.length === 0;
   if (action === "Repair Pack" && used.includes("Unstable Battery"))
     return false;
   if (action === "Unstable Battery" && used.includes("Repair Pack"))
@@ -147,7 +152,7 @@ export function canChain(r, peek, action) {
   // Commit to the current pulse once it has been modified.
   if (action === "Discard") return !r.inverted && r.mult === 1;
   if (action === "Spyglass") return !r.inverted;
-  if (action === "Handsaw") return r.mult === 1 && peek !== false;
+  if (action === "Amplifier") return r.mult === 1 && peek !== false;
   if (action === "Inverter") return r.mult === 1 && !r.inverted;
   return true;
 }
@@ -176,8 +181,8 @@ function act(r, p, action, target, random = rand) {
             " · " +
             (delta > 0 ? "+" : "") +
             (p.hp - before) +
-            " HP" +
-            (p.hp ? "" : " / OUT"),
+            " power" +
+            (p.hp ? "" : " / OFFLINE"),
         );
         if (!p.hp) finishTurn(r, p, false);
         return true;
@@ -188,7 +193,7 @@ function act(r, p, action, target, random = rand) {
       case "Discard":
         if (r.pulses.length === 1) return false;
         break;
-      case "Handcuff":
+      case "Jammer":
         r.skip = true;
         break;
       case "Inverter":
@@ -200,7 +205,7 @@ function act(r, p, action, target, random = rand) {
         if (p.shield) return false;
         p.shield = true;
         break;
-      case "Handsaw":
+      case "Amplifier":
         r.mult = 2;
         break;
       case "Steal":
@@ -221,7 +226,7 @@ function act(r, p, action, target, random = rand) {
   } else if (!q) return false;
   const bad = r.pulses.pop() !== r.inverted;
   for (const x of r.players) x.peek = null;
-  r.last = bad ? "Dangerous" : "Safe";
+  r.last = bad ? "Surge" : "Clear";
   if (action === "Discard") {
     note(r, "Discarded " + r.last);
     if (r.pulses.length) return true;
@@ -230,27 +235,26 @@ function act(r, p, action, target, random = rand) {
     if (bad && q.shield) q.shield = false;
     else if (bad) q.hp = Math.max(0, q.hp - r.mult);
     r.effect = {
-      opponent: q !== p && !p.ai,
-      ownTurn: q === p && !p.ai,
-      live: bad,
-      damage: before - q.hp,
+      grid: q.id,
+      surge: bad,
+      loss: before - q.hp,
     };
     note(
       r,
       p.name +
-        " → " +
+        " → grid " +
         q.name +
         " / " +
         r.last +
         " " +
         (q.hp < before
-          ? q.hp - before + " HP"
+          ? q.hp - before + " power"
           : bad
             ? "blocked"
             : q === p
               ? "· go again"
-              : "· no damage") +
-        (q.hp ? "" : " / OUT"),
+              : "· stable") +
+        (q.hp ? "" : " / OFFLINE"),
     );
   }
   finishTurn(r, p, !bad && q === p);
@@ -261,6 +265,7 @@ function finishTurn(r, p, repeat) {
   r.inverted = false;
   r.mult = 1;
   if (living(r).length === 1) {
+    r.skip = false;
     r.phase = "end";
     r.turn = living(r)[0].id;
     r.winner = living(r)[0].name;
@@ -302,7 +307,7 @@ function bot(r, p, random = rand) {
     if (uncertain && use("Spyglass")) return;
     if (risk === 1 && !foe.shield) {
       if (foe.hp <= r.mult) return route(true);
-      if (foe.hp === 2 && use("Handsaw")) return;
+      if (foe.hp === 2 && use("Amplifier")) return;
     }
     if (use("Repair Pack")) return;
     if (risk === 0) return route(false);
@@ -310,8 +315,8 @@ function bot(r, p, random = rand) {
     if (p.hp <= 2 && use("Shield")) return;
     if (p.hp > 1 && r.max - p.hp >= 2 && use("Unstable Battery")) return;
     if (risk >= 0.5) {
-      if (use("Handcuff")) return;
-      if (!foe.shield && use("Handsaw")) return;
+      if (use("Jammer")) return;
+      if (!foe.shield && use("Amplifier")) return;
       if (!r.skip && use("Shield")) return;
       return route(true);
     }
@@ -327,7 +332,7 @@ function bot(r, p, random = rand) {
     r.used.length &&
     p.peek === true &&
     r.mult === 1 &&
-    act(r, p, "Handsaw", foes[0].id)
+    act(r, p, "Amplifier", foes[0].id)
   )
     return;
   if (!r.used.length)
@@ -336,8 +341,8 @@ function bot(r, p, random = rand) {
       ...(p.hp > 1 && r.max - p.hp >= 2 ? ["Unstable Battery"] : []),
       "Spyglass",
       "Shield",
-      "Handcuff",
-      "Handsaw",
+      "Jammer",
+      "Amplifier",
       "Steal",
       "Inverter",
     ])
