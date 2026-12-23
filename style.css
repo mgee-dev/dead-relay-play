@@ -506,30 +506,225 @@ output {
   touch-action: none;
   cursor: wait;
 }
-#impact.danger {
-  background: radial-gradient(ellipse, transparent 25%, #9c160c94);
+#impact.pulse-route {
+  --pulse: #6bffcb;
+  --glow: #28b68c;
 }
-#impact.safe {
-  background: radial-gradient(ellipse, transparent 50%, #76dfaf4a);
+#impact.surge {
+  --pulse: #ffc06e;
+  --glow: #ff542e;
+}
+#impact.absorbed .pulse-arrival {
+  --pulse: #a9edff;
+  --glow: #39aee2;
+}
+.pulse-visual {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.pulse-track {
+  position: absolute;
+  left: var(--origin-x);
+  top: var(--origin-y);
+  width: var(--distance);
+  height: 2px;
+  transform: rotate(var(--axis));
+  transform-origin: left center;
+}
+.pulse-diagram .pulse-track {
+  background: #bd986975;
+  outline: 3px solid #1a231f;
+}
+.pulse-diagram .pulse-track::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #bd9869;
+  background: #17231d;
+  transform: rotate(45deg);
+}
+.pulse-track i {
+  --head: 6px;
+  position: absolute;
+  right: 100%;
+  top: calc(-0.5 * var(--head));
+  width: min(56px, var(--distance));
+  height: var(--head);
+  border-radius: 35%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--glow) 50%,
+    var(--pulse) 90%,
+    #fff
+  );
+  filter: drop-shadow(0 0 6px var(--glow));
+  animation: pulse-run var(--travel) cubic-bezier(0.25, 0.45, 0.6, 1) both;
+}
+.surge .pulse-track i {
+  border-radius: 0;
+}
+.amplified .pulse-track i {
+  --head: 12px;
+  width: min(90px, var(--distance));
+}
+@keyframes pulse-run {
+  from {
+    transform: translateX(0) scaleX(0.25);
+    transform-origin: right;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  to {
+    transform: translateX(var(--distance));
+    transform-origin: right;
+  }
+}
+.pulse-arrival {
+  --size: 36px;
+  position: absolute;
+  display: none;
+  left: var(--target-x);
+  top: var(--target-y);
+  width: var(--size);
+  height: var(--size);
+  transform: translate(-50%, -50%);
+}
+.amplified .pulse-arrival {
+  --size: 56px;
+}
+.arrived .pulse-arrival {
+  display: block;
+}
+.arrived .pulse-track i,
+.static .pulse-track i {
+  display: none;
+}
+.pulse-arrival i,
+.pulse-arrival::before,
+.pulse-arrival::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--pulse);
+  border-radius: 50%;
+  box-shadow:
+    0 0 12px var(--glow),
+    inset 0 0 8px var(--glow);
+  animation: pulse-ring 520ms ease-out both;
+}
+.pulse-arrival::before {
+  inset: 22%;
+  background: var(--pulse);
+  animation: pulse-core 330ms ease-out both;
+}
+.pulse-arrival::after {
+  display: none;
+}
+.surge .pulse-arrival::after {
+  display: block;
+  inset: -25%;
+  border: 0;
+  border-radius: 0;
+  background: var(--pulse);
+  clip-path: polygon(
+    0 35%,
+    42% 44%,
+    32% 0,
+    53% 39%,
+    80% 4%,
+    63% 45%,
+    100% 53%,
+    63% 57%,
+    77% 100%,
+    54% 64%,
+    29% 98%,
+    42% 60%,
+    4% 76%,
+    34% 52%
+  );
+  animation: pulse-ring 400ms ease-out both;
+}
+.absorbed .pulse-arrival i {
+  border-radius: 30%;
+  transform: rotate(45deg);
+  animation: shield-catch 550ms ease-out both;
+}
+.absorbed .pulse-arrival::after {
+  inset: -16%;
+  border: 1px dashed var(--pulse);
+  border-radius: 50%;
+  background: none;
+  clip-path: none;
+}
+@keyframes pulse-ring {
+  from {
+    transform: scale(0.45);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+@keyframes pulse-core {
+  from {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  to {
+    transform: scale(0.32);
+    opacity: 0;
+  }
+}
+@keyframes shield-catch {
+  from {
+    transform: rotate(45deg) scale(1.5);
+    opacity: 1;
+  }
+  to {
+    transform: rotate(45deg) scale(0.45);
+    opacity: 0;
+  }
+}
+.lite .pulse-track i,
+.static .pulse-track i {
+  filter: none;
+}
+.lite .pulse-arrival::after,
+.static .pulse-arrival::after,
+.lite .pulse-arrival::before,
+.static .pulse-arrival::before {
+  display: none;
+}
+.static .pulse-arrival i {
+  animation: none;
 }
 #impact .signal-result {
   position: absolute;
   left: 50%;
-  top: 40%;
-  transform: translate(-50%, -50%);
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
   width: max-content;
   max-width: 90vw;
   text-align: center;
   overflow-wrap: anywhere;
-  color: #9bffdf;
-  font-size: clamp(17px, 3vw, 28px);
-  padding: 16px;
+  color: var(--pulse);
+  font-size: clamp(15px, 2.3vw, 23px);
+  padding: 10px 16px;
   background: #071514f5;
-  border: 2px solid currentColor;
-  box-shadow: 0 0 48px #071514;
+  border: 1px solid currentColor;
+  box-shadow: 0 0 20px #071514;
 }
-#impact.danger .signal-result {
-  color: #ffab78;
+#impact.absorbed .signal-result {
+  color: #a9edff;
 }
 button:focus-visible,
 summary:focus-visible,

@@ -37,3 +37,28 @@ export function sound(o, deep = false) {
   a.start();
   a.stop(t + 1);
 }
+
+export function pulseSound(o, hit, arriving) {
+  if (!ctx || !o.Effects || ctx.state !== "running") return;
+  const t = ctx.currentTime;
+  const blocked = hit.surge && !hit.loss;
+  const sharp = hit.surge && (!arriving || !blocked);
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const duration = arriving ? (hit.amplified ? 0.42 : 0.28) : 0.18;
+  osc.type = sharp ? (hit.amplified ? "sawtooth" : "triangle") : "sine";
+  osc.frequency.setValueAtTime(
+    arriving ? (sharp ? 170 : blocked ? 480 : 680) : 230,
+    t,
+  );
+  osc.frequency.exponentialRampToValueAtTime(
+    arriving ? (sharp ? 44 : blocked ? 150 : 430) : sharp ? 570 : 390,
+    t + duration,
+  );
+  gain.gain.setValueAtTime(o.Effects / (hit.amplified ? 570 : 850), t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+  osc.connect(gain);
+  gain.connect(master);
+  osc.start(t);
+  osc.stop(t + duration);
+}

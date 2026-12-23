@@ -54,6 +54,21 @@ export function createMotion() {
   sheet.onerror = () => root.classList.add("fallback");
   sheet.src = new URL("./assets/hub.webp", import.meta.url).href;
   return {
+    pulsePath(near) {
+      if (!loaded) return;
+      const rect = canvas.getBoundingClientRect();
+      // The bitmap may be letterboxed inside the canvas on narrow screens.
+      const height = Math.min(
+        rect.height,
+        (rect.width * canvas.height) / canvas.width,
+      );
+      const top = rect.top + (rect.height - height) / 2;
+      const x = rect.left + rect.width / 2;
+      return [
+        { x, y: top + height * 0.52 },
+        { x, y: top + height * (near ? 0.895 : 0.434) },
+      ];
+    },
     update(o, g) {
       props.replaceChildren();
       if (g?.phase === "play" && !g.covered) {
