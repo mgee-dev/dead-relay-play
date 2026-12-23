@@ -1,8 +1,8 @@
-import { room, guestView, readView, validCode } from "./online.js?v=signal1";
+import { room, guestView, readView, validCode } from "./online.js?v=balance1";
 import { createMotion } from "./motion.js?v=signal1";
 import { grab } from "./grab.js";
-import { start, act, bot } from "./game.js?v=signal1";
-import { help, turnPanel } from "./turn.js?v=signal1";
+import { start, act, bot } from "./game.js?v=balance1";
+import { help, turnPanel } from "./turn.js?v=balance1";
 import { audio, sound } from "./audio.js?v=signal1";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -405,10 +405,7 @@ function matchOptions(shared) {
       Array.from({ length: 12 }, (_, i) => i + 1),
     ) +
     select("initial", "Starting items", counts) +
-    select("refill", "Items per new round", [
-      ["auto", "Auto · 2 to 3"],
-      ...counts,
-    ]) +
+    select("refill", "Items per new round", [["auto", "Auto · 2"], ...counts]) +
     select("size", "Pulses per round", [
       ["auto", "Auto · 4 to 8"],
       2,
@@ -425,7 +422,7 @@ function matchOptions(shared) {
       ["one", shared ? "Player 1" : "You"],
       ["two", shared ? "Player 2" : "Computer"],
     ]) +
-    "<p>Starting items vary each match. Both players get the same number. Unused items carry over, up to four each.</p></fieldset>"
+    "<p>Both grids start with different sets when items are enabled. Steal and recovery items arrive only on refills. Keep up to four items.</p></fieldset>"
   );
 }
 function entry(op) {
@@ -767,7 +764,7 @@ document.onclick = async (e) => {
   if (op === "help")
     return popup(
       "How to play",
-      "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Use Jammer first and only pair it with Inverter. Choose one repair type. Discard before modifying a pulse. Inverter hides the result until routing.</p>" +
+      "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Jammer can pair with one Shield, Inverter, Repair Pack or Unstable Battery in either order. Choose one repair type. Discard before modifying a pulse to scan its replacement. Inverter hides the result until routing.</p>" +
         Object.entries(help)
           .map(([a, v]) => "<p><em>" + a + "</em> · " + v + "</p>")
           .join("") +

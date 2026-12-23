@@ -16,11 +16,23 @@ const tools = [
   "Amplifier",
   "Repair Pack",
 ];
-function drawItem(random = rand, held = [], recent = []) {
+function drawItem(
+  random = rand,
+  held = [],
+  recent = [],
+  added = [],
+  max = Infinity,
+) {
   const battery = "Unstable Battery";
-  if (random(held.includes(battery) ? 60 : 20) === 0) return battery;
-  // One chance for a duplicate, two for a recent item, three for a fresh one.
+  if (max > 1 && !held.includes(battery) && random(20) === 0) return battery;
+  // Each refill is distinct. A carried item can still get a second copy.
   const choices = tools.flatMap((item) => {
+    if (
+      added.includes(item) ||
+      held.filter((x) => x === item).length >= 2 ||
+      (max === 1 && item === "Repair Pack")
+    )
+      return [];
     const weight = held.includes(item) ? 1 : recent.includes(item) ? 2 : 3;
     return Array(weight).fill(item);
   });
@@ -28,7 +40,10 @@ function drawItem(random = rand, held = [], recent = []) {
 }
 
 // Compare whole sets, so reordering the same items never counts as a new deal.
-const starters = tools.filter((item) => item !== "Repair Pack");
+// Reserve Steal for refills so the opening player cannot dismantle a fresh hand.
+const starters = tools.filter(
+  (item) => item !== "Repair Pack" && item !== "Steal",
+);
 const historyKey = "dead-relay.openings.v2";
 let openings = {};
 try {
@@ -43,12 +58,17 @@ function openingHand(count, seat, dealt) {
   if (!count) return [];
   const key = seat + "-" + count;
   const recent = Array.isArray(openings[key])
-    ? openings[key].filter((x) => typeof x === "string").slice(0, 4)
+    ? openings[key]
+        .filter((x) => typeof x === "string")
+        .slice(0, count === 1 ? 2 : 4)
     : [];
   const previous = recent[0]?.split("|") ?? [];
   const choices = [];
   function collect(from, hand) {
     if (hand.length === count) {
+      // Avoid spending both Classic slots on scans.
+      if (count === 2 && hand.includes("Spyglass") && hand.includes("Discard"))
+        return;
       const id = [...hand].sort().join("|");
       if (recent.includes(id) || dealt.has(id)) return;
       choices.push({
@@ -65,7 +85,7 @@ function openingHand(count, seat, dealt) {
   const min = Math.min(...choices.map((c) => c.overlap));
   const best = choices.filter((c) => c.overlap === min);
   const { hand, id } = best[rand(best.length)];
-  openings[key] = [id, ...recent].slice(0, 4);
+  openings[key] = [id, ...recent].slice(0, count === 1 ? 2 : 4);
   dealt.add(id);
   return hand;
 }
@@ -94,10 +114,10 @@ function deal(r) {
     }
   } else {
     for (const p of living(r)) {
-      const count = r.refill ?? Math.min(3, r.round);
+      const count = r.refill ?? 2;
       const added = [];
       for (let i = 0; i < count && p.hand.length < 4; i++) {
-        const item = drawItem(rand, p.hand, p.recent);
+        const item = drawItem(rand, p.hand, p.recent, added, r.max);
         p.hand.push(item);
         added.push(item);
       }
@@ -138,20 +158,24 @@ function next(r, id) {
   } while (!r.players[i].hp);
   return r.players[i].id;
 }
+const jamPairs = ["Inverter", "Shield", "Repair Pack", "Unstable Battery"];
 export function canChain(r, peek, action) {
   const used = r.used;
   if (used.length >= (r.itemLimit ?? 3) || used.includes(action)) return false;
   // Check the whole turn so an intervening item cannot bypass a restriction.
   if (used.includes("Jammer"))
-    return used.length === 1 && action === "Inverter";
-  if (action === "Jammer") return used.length === 0;
+    return used.length === 1 && jamPairs.includes(action);
+  if (action === "Jammer")
+    return (
+      used.length === 0 || (used.length === 1 && jamPairs.includes(used[0]))
+    );
   if (action === "Repair Pack" && used.includes("Unstable Battery"))
     return false;
   if (action === "Unstable Battery" && used.includes("Repair Pack"))
     return false;
   // Commit to the current pulse once it has been modified.
   if (action === "Discard") return !r.inverted && r.mult === 1;
-  if (action === "Spyglass") return !r.inverted;
+  if (action === "Spyglass") return !r.inverted && peek == null;
   if (action === "Amplifier") return r.mult === 1 && peek !== false;
   if (action === "Inverter") return r.mult === 1 && !r.inverted;
   return true;
@@ -167,7 +191,7 @@ function act(r, p, action, target, random = rand) {
       case "Repair Pack":
       case "Unstable Battery": {
         if (p.hp >= r.max) return false;
-        const delta = action === "Repair Pack" ? 1 : random(2) ? 2 : -1;
+        const delta = action === "Repair Pack" ? 1 : random(3) ? 2 : -1;
         const before = p.hp;
         p.hp = Math.min(r.max, p.hp + delta);
         r.item = { ...item, change: p.hp - before };
@@ -229,7 +253,8 @@ function act(r, p, action, target, random = rand) {
   r.last = bad ? "Surge" : "Clear";
   if (action === "Discard") {
     note(r, "Discarded " + r.last);
-    if (r.pulses.length) return true;
+    p.peek = r.pulses.at(-1);
+    return true;
   } else {
     const before = q.hp;
     if (bad && q.shield) q.shield = false;
@@ -293,22 +318,38 @@ function bot(r, p, random = rand) {
     p.peek == null
       ? (r.inverted ? total - danger : danger) / total
       : Number(p.peek);
+  const uncertain = risk > 0 && risk < 1;
   const route = (send) => act(r, p, "Route", send ? foe.id : p.id);
   if (r.difficulty === "Easy") {
     if (!r.used.length && random(2) === 0) {
-      for (const item of ["Repair Pack", "Shield", "Spyglass"])
+      for (const item of [
+        "Repair Pack",
+        "Shield",
+        ...(uncertain ? ["Spyglass", "Discard"] : []),
+        ...(risk >= 0.5 ? ["Amplifier", "Jammer"] : []),
+        "Steal",
+      ])
         if (use(item)) return;
     }
-    const guess = risk > 0 && risk < 1 && random(3) === 0;
+    const guess = uncertain && random(3) === 0;
     return route(guess ? random(2) === 1 : risk >= 0.5);
   }
   if (r.difficulty === "Hard") {
-    const uncertain = risk > 0 && risk < 1;
-    if (uncertain && use("Spyglass")) return;
+    if (uncertain && (use("Spyglass") || use("Discard"))) return;
     if (risk === 1 && !foe.shield) {
       if (foe.hp <= r.mult) return route(true);
       if (foe.hp === 2 && use("Amplifier")) return;
     }
+    if (
+      danger === 0 &&
+      !foe.shield &&
+      (foe.hp === 1 ||
+        (foe.hp === 2 &&
+          p.hand.includes("Amplifier") &&
+          r.used.length + 2 <= (r.itemLimit ?? 3))) &&
+      use("Inverter")
+    )
+      return;
     if (use("Repair Pack")) return;
     if (risk === 0) return route(false);
     if (use("Steal")) return;
@@ -322,15 +363,11 @@ function bot(r, p, random = rand) {
     }
     if (use("Shield")) return;
     if (use("Inverter")) return;
-    if (!p.shield && p.hp === 1) {
-      if (use("Discard")) return;
-      return route(true);
-    }
-    return route(false);
+    return route(!p.shield && p.hp === 1);
   }
   if (
     r.used.length &&
-    p.peek === true &&
+    risk === 1 &&
     r.mult === 1 &&
     act(r, p, "Amplifier", foes[0].id)
   )
@@ -339,12 +376,12 @@ function bot(r, p, random = rand) {
     for (const a of [
       "Repair Pack",
       ...(p.hp > 1 && r.max - p.hp >= 2 ? ["Unstable Battery"] : []),
-      "Spyglass",
+      ...(uncertain ? ["Spyglass", "Discard"] : []),
       "Shield",
       "Jammer",
-      "Amplifier",
+      ...(risk >= 0.5 ? ["Amplifier"] : []),
       "Steal",
-      "Inverter",
+      ...(risk < 0.5 ? ["Inverter"] : []),
     ])
       if (act(r, p, a, foes[0].id)) return;
   route(risk >= 0.5);
