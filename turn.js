@@ -9,7 +9,7 @@ const items = {
     "M6 5h12v16H6z M10 2h4 M13 8l-4 6h6l-4 5",
   ],
   Spyglass: [
-    "See the next pulse privately",
+    "Reveal the exact next pulse (Clear or Surge) with 100% certainty. Only you can see it.",
     "M15 15l6 6 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M6 10q0-4 4-4",
   ],
   Shield: [
@@ -67,7 +67,7 @@ export function turnPanel(g, me, turn, btn) {
       : known === false
         ? "Route to your own grid to keep control. No power lost."
         : g.hand.includes("Spyglass") && canChain(g, g.peek, "Spyglass")
-          ? "Try the Spyglass first. It shows you the next pulse."
+          ? "Spyglass reveals the exact next pulse, not just its probability."
           : "Route a clear pulse to your grid for another turn. Send surges to the opponent’s grid.";
   const title = g.inverted
     ? "Next pulse hidden"
@@ -75,11 +75,10 @@ export function turnPanel(g, me, turn, btn) {
       ? Math.round((g.bad / g.total) * 100) + "% surge chance"
       : (g.peek != null
           ? g.used.includes("Discard")
-            ? "Discard · "
-            : "Spyglass · "
-          : "") +
-        "Next pulse · " +
-        (known ? "Surge" : "Clear");
+            ? "Discard confirmed: "
+            : "Spyglass confirmed: "
+          : "Next pulse: ") +
+        (known ? "SURGE" : "CLEAR") + " · 100% certain";
   html +=
     '<div class="hint" aria-live="polite"><strong>' +
     title +
