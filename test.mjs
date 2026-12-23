@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { start, act, bot } from "./game.js";
 import { guestView, readView, validCode } from "./online.js";
 import { relayRoom } from "./relay.js";
+import { pulseDistance, pulseFrame } from "./pulse.js";
 
 function match(hand = [], pulses = [false, true]) {
   const r = {
@@ -343,4 +344,15 @@ test("committed routing preserves visual strength through the guest view", () =>
       loss,
     });
   }
+});
+
+test("the pulse clock reaches impact at the end of flight", () => {
+  assert.deepEqual(pulseFrame(0, 145, 405, 445), { phase: "charge", t: 0 });
+  assert.deepEqual(pulseFrame(145, 145, 405, 445), { phase: "flight", t: 0 });
+  assert.deepEqual(pulseFrame(550, 145, 405, 445), { phase: "impact", t: 0 });
+  assert.deepEqual(pulseFrame(0, 0, 0, 600), { phase: "impact", t: 0 });
+  assert.deepEqual(pulseFrame(1100, 145, 405, 445), { phase: "impact", t: 1 });
+  assert.equal(pulseDistance(0), 0);
+  assert.equal(pulseDistance(1), 1);
+  assert.ok(pulseDistance(0.5) < 0.5);
 });

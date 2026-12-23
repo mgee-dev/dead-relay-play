@@ -1,5 +1,6 @@
 import * as T from "./three/three.module.min.js";
 import { bulkhead } from "./room.js";
+import { createPulseScene } from "./pulse-scene.js?v=cinema1";
 const black = 0x181619,
   iron = 0x68646a,
   wood = 0x80422c,
@@ -222,18 +223,19 @@ export function create() {
   hub.position.z = 0.28;
   const node = (...args) => mesh(hub, ...args);
   const lamp = new T.MeshBasicMaterial({ color: 0x72ffe0 });
+  const gridLamps = [lamp.clone(), lamp.clone()];
   for (const side of [-1, 1]) {
     for (const x of [-0.22, 0, 0.22])
       node(0xa37d45, x, 0.024, side * 1.98, 0.075, 0.04, 1.92);
     node(black, 0, 0.12, side * 2.95, 1.38, 0.23, 0.46);
     for (let i = -2; i <= 2; i++)
       node(white, i * 0.22, 0.25, side * 2.95, 0.13, 0.04, 0.18).material =
-        lamp;
+        gridLamps[side === 1 ? 1 : 0];
   }
   node(black, 0, 0.13, 0, 1.22, 0.26, 1.22, round);
   node(iron, 0, 0.29, 0, 1.06, 0.1, 1.06, round);
   node(black, 0, 0.36, 0, 0.96, 0.08, 0.96, round);
-  node(
+  const coil = node(
     white,
     0,
     0.43,
@@ -242,7 +244,9 @@ export function create() {
     1,
     1,
     new T.TorusGeometry(0.77, 0.038, 6, 32),
-  ).rotation.x = Math.PI / 2;
+  );
+  coil.rotation.x = Math.PI / 2;
+  coil.material = lamp.clone();
   const core = node(
     white,
     0,
@@ -350,19 +354,24 @@ export function create() {
   addEventListener("resize", resize);
   const observer = new ResizeObserver(resize);
   observer.observe(root);
-  r.setAnimationLoop((t) => {
+  const pulse = createPulseScene(hub, core, coil, gridLamps);
+  let pulsePhase,
+    disposed = false;
+  function draw(t, force = false) {
     if (
       document.hidden ||
       (!dirty && opt["Reduced motion"]) ||
-      t - last < (opt["Low performance"] ? 65 : 32)
+      (!force && t - last < (opt["Low performance"] ? 65 : 32))
     )
       return;
     dirty = false;
     last = t;
     const a = opt["Reduced motion"] || !opt.Camera ? 0 : Math.sin(t * 0.00063);
     const smooth = (x) => T.MathUtils.smoothstep(x, 0, 1);
-    cam.position.set(0.09 * a, 4.58, 7.3);
-    cam.lookAt(0, 0.5, -0.72);
+    const sway =
+      opt.Camera && !opt["Low performance"] ? (pulse.camera) : 0;
+    cam.position.set(0.09 * a, 4.58 - Math.abs(sway), 7.3 - sway);
+    cam.lookAt(0, 0.5, -0.72 + sway * 1.8);
     const still = opt["Reduced motion"];
     const phase = still ? 0 : (t % 5000) / 5000;
     const breath = Math.sin(phase * Math.PI * 2);
@@ -390,8 +399,16 @@ export function create() {
     rim.intensity = 30 + breath * 3;
     r.render(s, cam);
     canvas.dataset.rendered = "true";
-  });
+  }
+  r.setAnimationLoop(draw);
   return {
+    drawPulse(frame, near, hit) {
+      if (disposed) return;
+      pulse.draw(frame, near, hit, opt["Low performance"]);
+      dirty = true;
+      draw(performance.now(), frame?.phase !== pulsePhase);
+      pulsePhase = frame?.phase;
+    },
     pulsePath(near) {
       if (!canvas.dataset.rendered) return;
       const rect = canvas.getBoundingClientRect();
@@ -405,9 +422,11 @@ export function create() {
       return [project(core.position.y, 0), project(0.27, near ? 2.95 : -2.95)];
     },
     dispose() {
+      disposed = true;
       observer.disconnect();
       r.setAnimationLoop(null);
       removeEventListener("resize", resize);
+      pulse.dispose();
       r.dispose();
     },
     pickup(name) {
@@ -447,6 +466,7 @@ export function create() {
       lamp.color.set(
         g?.mult === 2 ? 0xffb745 : g?.inverted ? 0xc699ff : 0x72ffe0,
       );
+      for (const gridLamp of gridLamps) gridLamp.color.copy(lamp.color);
       const change =
         opt.Graphics === undefined ||
         opt.Graphics !== o.Graphics ||

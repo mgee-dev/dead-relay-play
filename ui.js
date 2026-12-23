@@ -3,8 +3,8 @@ import { createMotion } from "./motion.js?v=pulse1";
 import { grab } from "./grab.js";
 import { start, act, bot } from "./game.js?v=pulse1";
 import { help, turnPanel } from "./turn.js?v=pulse1";
-import { pulseVisual } from "./pulse.js?v=pulse1";
-import { audio, sound, pulseSound } from "./audio.js?v=pulse1";
+import { pulseVisual } from "./pulse.js?v=cinema1";
+import { audio, sound, pulseSound } from "./audio.js?v=cinema1";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   modal = $("dialog");
@@ -74,7 +74,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=pulse1")
+  import("./scene.js?v=cinema1")
     .then((m) => {
       scene = m.create();
       apply();
@@ -180,32 +180,30 @@ async function resolveTurn() {
   const routedMatch = match;
   const target = match.players.find((p) => p.id === hit.grid);
   const near = hit.grid === game.you;
-  const pulse = pulseVisual(screen, scene?.pulsePath(near), near, hit, o);
-  if (pulse.travel) {
-    pulseSound(o, hit, false);
-    await pulse.arrival;
-  }
-  if (match !== routedMatch) return;
-
-  pulse.impact();
-  pulseSound(o, hit, true);
-  const seat = main.querySelector('[data-grid="' + hit.grid + '"]');
-  const power = seat?.querySelector(".grid-power");
-  if (power) power.textContent = powerLabel(target, match.max);
-  if (hit.surge && !hit.loss) seat?.querySelector(".grid-shield")?.remove();
-  const result = document.createElement("strong");
-  result.className = "signal-result";
-  result.textContent =
-    target.name +
-    " grid · " +
-    (hit.amplified ? "Amplified " : "") +
-    (hit.loss
-      ? "Surge −" + hit.loss + " power"
-      : hit.surge
-        ? "Surge absorbed by shield"
-        : "Clear");
-  screen.append(result);
-  await delay(pulse.hold);
+  await pulseVisual(screen, scene, near, hit, o, {
+    active: () => match === routedMatch,
+    charge: () => pulseSound(o, hit, "charge"),
+    launch: () => pulseSound(o, hit, "launch"),
+    impact() {
+      pulseSound(o, hit, "impact");
+      const seat = main.querySelector('[data-grid="' + hit.grid + '"]');
+      const power = seat?.querySelector(".grid-power");
+      if (power) power.textContent = powerLabel(target, match.max);
+      if (hit.surge && !hit.loss) seat?.querySelector(".grid-shield")?.remove();
+      const result = document.createElement("strong");
+      result.className = "signal-result";
+      result.textContent =
+        target.name +
+        " grid · " +
+        (hit.amplified ? "Amplified " : "") +
+        (hit.loss
+          ? "Surge −" + hit.loss + " power"
+          : hit.surge
+            ? "Surge absorbed by shield"
+            : "Clear");
+      screen.append(result);
+    },
+  });
   if (match !== routedMatch) return;
   screen.replaceChildren();
   screen.className = "";
