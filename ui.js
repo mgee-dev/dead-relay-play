@@ -1,10 +1,25 @@
-import { room, guestView, readView, validCode } from "./online.js?v=stats1";
+import { room, guestView, readView, validCode } from "./online.js?v=lifetime1";
 import { createMotion } from "./motion.js?v=pulse1";
 import { grab } from "./grab.js";
-import { start, act, bot } from "./game.js?v=stats1";
-import { help, turnPanel } from "./turn.js?v=spyglass2";
+import { start, act, bot } from "./game.js?v=lifetime1";
+import { help, turnPanel } from "./turn.js?v=lifetime1";
 import { pulseVisual } from "./pulse.js?v=cinema1";
 import { audio, sound, pulseSound } from "./audio.js?v=cinema1";
+import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js?v=lifetime1";
+
+let statsStorage;
+try { statsStorage = window.localStorage; } catch { /* Storage may be blocked. */ }
+let lifetime = loadLifetime(statsStorage);
+let statsSaved = !!statsStorage;
+
+function recordCompletion(r) {
+  if (r?.phase !== "end") return;
+  if (statsSaved) lifetime = loadLifetime(statsStorage);
+  const next = recordLifetime(lifetime, r, link && !link.host ? "two" : "one");
+  if (next === lifetime) return;
+  lifetime = next;
+  statsSaved = saveLifetime(statsStorage, lifetime);
+}
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   modal = $("dialog");
@@ -165,6 +180,7 @@ async function showItem(item) {
   if (playerItem && !match.covered && top) window.scrollTo(0, top);
 }
 async function resolveTurn() {
+  recordCompletion(match);
   if (match.item) {
     const item = match.item;
     match.item = null;
@@ -382,6 +398,7 @@ function menu() {
       ["shared", "Pass & Play · One iPad"],
       ["online", "Online 1v1"],
       ["help", "How to Play"],
+      ["lifetime", "Lifetime Statistics"],
       ["settings", "Settings"],
     ]
       .map(([op, label], i) =>
@@ -389,6 +406,38 @@ function menu() {
       )
       .join("") +
     "</section>";
+}
+function lifetimePage() {
+  if (statsSaved) lifetime = loadLifetime(statsStorage);
+  const report = lifetimeReport(lifetime);
+  const percent = (a, b) => b ? Math.round(100 * a / b) + "%" : "—";
+  const totals = report.totals;
+  const modeRows = Object.entries(report.modes).map(([name, row]) => {
+    const shared = name === "Pass & Play";
+    return "<tr><th scope=\"row\">" + name + "</th><td>" + row.played +
+      "</td><td>" + (shared ? "—" : row.wins) + "</td><td>" +
+      (shared ? "—" : row.losses) + "</td><td>" +
+      (shared ? "—" : percent(row.wins, row.played)) + "</td></tr>";
+  }).join("");
+  const itemRows = Object.entries(report.items).map(([name, row]) =>
+    "<tr><th scope=\"row\">" + name + "</th><td>" + row.dealt +
+    "</td><td>" + row.used + "</td><td>" + percent(row.used, row.dealt) + "</td></tr>"
+  ).join("");
+  main.innerHTML = '<section class="panel handoff lifetime-stats"><div class="row">' +
+    '<small>Local records</small>' + btn("cancel", "Back to menu") +
+    '</div><h2>Lifetime statistics</h2><div class="lifetime-totals">' +
+    '<div><small>Matches</small><b>' + totals.played + '</b></div>' +
+    '<div><small>Wins</small><b>' + totals.wins + '</b></div>' +
+    '<div><small>Losses</small><b>' + totals.losses + '</b></div>' +
+    '<div><small>Win rate</small><b>' + percent(totals.wins, totals.wins + totals.losses) + '</b></div></div>' +
+    '<h3>By game mode</h3><div class="stats-table-wrap"><table><thead><tr><th scope="col">Mode</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Losses</th><th scope="col">Win rate</th></tr></thead><tbody>' +
+    modeRows + '</tbody></table></div><p>Pass &amp; Play counts matches only; both players share this device. Custom rules are included.</p>' +
+    '<h3>Item usage · both players</h3><div class="stats-table-wrap"><table><thead><tr><th scope="col">Item</th><th scope="col">Dealt</th><th scope="col">Used</th><th scope="col">Use rate</th></tr></thead><tbody>' +
+    itemRows + '</tbody></table></div><p>Only completed matches from this update onwards are included. Stolen items are not new deals.</p>' +
+    '<p>' + (statsSaved ? "Saved on this browser only. No account or upload." : "Local storage is unavailable. These records may be lost on reload; export them first.") + '</p>' +
+    '<div class="stats-actions">' + btn("export-stats", "Export JSON") + btn("copy-stats", "Copy report") +
+    btn("reset-stats", "Reset statistics") + '</div></section>';
+  window.scrollTo(0, 0);
 }
 function popup(title, body) {
   modal.innerHTML =
@@ -582,6 +631,7 @@ function render(routed = false) {
     toast("Pulse · " + g.last);
   }
   game = g;
+  recordCompletion(r);
   const restore = main.contains(document.activeElement);
   draw(g);
   const heading = main.querySelector("h2");
@@ -737,6 +787,46 @@ document.onclick = async (e) => {
   if (op === "online") return onlineMenu();
   if (op === "relay") return entry(op);
   if (op === "cancel") return menu();
+  if (op === "lifetime") return lifetimePage();
+  if (op === "export-stats") {
+    const report = JSON.stringify(lifetimeReport(lifetime), null, 2);
+    const url = URL.createObjectURL(new Blob([report], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "dead-relay-lifetime-statistics.json";
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return;
+  }
+  if (op === "copy-stats") {
+    const report = JSON.stringify(lifetimeReport(lifetime), null, 2);
+    try {
+      await navigator.clipboard.writeText(report);
+      toast("Statistics copied.");
+    } catch {
+      popup("Copy statistics", '<p>Select and copy this report.</p><textarea id="stats-copy" rows="12" readonly></textarea>');
+      const field = $("#stats-copy");
+      field.value = report;
+      field.focus();
+      field.select();
+    }
+    return;
+  }
+  if (op === "reset-stats") {
+    if (!confirm("Reset all lifetime statistics on this browser? This cannot be undone.")) return;
+    const cleared = emptyLifetime();
+    if (statsStorage && !saveLifetime(statsStorage, cleared)) {
+      toast("Could not reset saved statistics. Browser storage is unavailable.");
+      return;
+    }
+    lifetime = cleared;
+    statsSaved = !!statsStorage;
+    lifetimePage();
+    toast("Lifetime statistics reset.");
+    return;
+  }
   if (op === "copy") {
     try {
       await navigator.clipboard.writeText($("#roomCode").textContent);

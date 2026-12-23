@@ -1,5 +1,5 @@
 import { relayRoom } from "./relay.js?v=balance1";
-import { tools } from "./game.js?v=stats1";
+import { tools } from "./game.js?v=lifetime1";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const token = (n) =>
@@ -18,6 +18,7 @@ export function guestView(r) {
   const me = r.players[1];
   return {
     phase: r.phase,
+    matchId: r.matchId ?? null,
     round: r.round,
     turn: r.turn,
     max: r.max,
@@ -100,6 +101,7 @@ export function readView(v) {
   return {
     online: true,
     shared: false,
+    matchId: typeof v.matchId === "string" && /^[0-9a-f]{32}$/.test(v.matchId) ? v.matchId : null,
     stats,
     you: "two",
     turn: v.turn,

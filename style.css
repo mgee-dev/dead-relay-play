@@ -1420,3 +1420,25 @@ dialog:has(#join) h2 {
 .match-stats th:first-child { width: 40%; text-align: left; }
 .match-stats tbody th { font-weight: 500; }
 .match-stats tbody tr:last-child > * { border-bottom: 0; }
+
+.lifetime-stats { width: min(600px, 94vw); margin: 0 auto; }
+.lifetime-stats h2 { font-size: clamp(25px, 4vw, 36px); }
+.lifetime-stats h3 { margin: 18px 0 8px; font-size: 15px; }
+.lifetime-stats p { color: #c4c9c5; font-size: 12px; line-height: 1.5; }
+.lifetime-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.lifetime-totals > div { background: #101714; border: 1px solid #655951; padding: 8px 5px; text-align: center; }
+.lifetime-totals small { margin: 0; font-size: 11px; }
+.lifetime-totals b { display: block; color: #a6f4d7; font-size: clamp(17px, 3vw, 25px); margin-top: 5px; overflow-wrap: anywhere; }
+.stats-table-wrap { overflow-x: auto; }
+.lifetime-stats table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.lifetime-stats th, .lifetime-stats td { padding: 7px 4px; border-bottom: 1px solid #ffffff20; text-align: right; }
+.lifetime-stats th:first-child { text-align: left; }
+.lifetime-stats tbody th { font-weight: 500; }
+.stats-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.stats-actions button { flex: 1 1 120px; }
+.stats-actions [data-op="reset-stats"] { color: #ff9992; }
+#stats-copy { width: 100%; color: inherit; background: #101714; border: 1px solid #655951; font: inherit; }
+@media (max-width: 420px) {
+  .lifetime-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lifetime-stats th, .lifetime-stats td { font-size: 11px; padding: 6px 3px; }
+}

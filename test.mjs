@@ -4,6 +4,7 @@ import { start, act, bot } from "./game.js";
 import { guestView, readView, validCode } from "./online.js";
 import { relayRoom } from "./relay.js";
 import { pulseDistance, pulseFrame } from "./pulse.js";
+import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js";
 
 function match(hand = [], pulses = [false, true]) {
   const r = {
@@ -384,4 +385,35 @@ test("refill items are counted and guest use is attributed to seat two", () => {
   r.players[1].hand = ["Shield"];
   assert.ok(act(r, r.players[1], "Shield"));
   assert.deepEqual(r.stats.Shield.used, [0, 1]);
+});
+
+test("lifetime totals persist, deduplicate completed matches and separate shared games", () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key), setItem: (key, value) => values.set(key, value) };
+  const r = match();
+  r.difficulty = "Hard";
+  let data = emptyLifetime();
+  assert.equal(recordLifetime(data, r, "one"), data);
+  r.phase = "end";
+  r.turn = "one";
+  r.stats.Spyglass = { dealt: 3, used: [1, 1] };
+  data = recordLifetime(data, r, "one");
+  assert.deepEqual(data.modes.Hard, { played: 1, wins: 1, losses: 0 });
+  assert.deepEqual(data.items.Spyglass, { dealt: 3, used: 2 });
+  assert.ok(saveLifetime(storage, data));
+  data = loadLifetime(storage);
+  assert.equal(recordLifetime(data, r, "one"), data);
+  const guest = readView(guestView(r));
+  assert.equal(guest.matchId, r.matchId);
+  const guestData = recordLifetime(emptyLifetime(), guest, "two");
+  assert.deepEqual(guestData.modes.Online, { played: 1, wins: 0, losses: 1 });
+  start(r);
+  r.shared = true;
+  r.phase = "end";
+  data = recordLifetime(data, r, "one");
+  assert.deepEqual(data.modes["Pass & Play"], { played: 1, wins: 0, losses: 0 });
+  assert.deepEqual(lifetimeReport(data).totals, { played: 2, wins: 1, losses: 0 });
+  assert.equal(lifetimeReport(data).seen, undefined);
+  assert.ok(saveLifetime(storage, emptyLifetime()));
+  assert.equal(lifetimeReport(loadLifetime(storage)).totals.played, 0);
 });

@@ -131,6 +131,8 @@ function deal(r) {
 function start(r) {
   Object.assign(r, {
     phase: "play",
+    matchId: Array.from(crypto.getRandomValues(new Uint32Array(4)),
+      (n) => n.toString(16).padStart(8, "0")).join(""),
     round: 0,
     log: [],
     stats: Object.fromEntries([...tools, "Unstable Battery"].map((name) => [
