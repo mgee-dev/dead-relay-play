@@ -93,10 +93,17 @@ const living = (r) => r.players.filter((p) => p.hp > 0);
 function note(r, msg) {
   r.log = [msg, ...r.log].slice(0, 6);
 }
+// Variable rounds choose a mixed composition uniformly, preserving both types.
+export function surgeCount(n, distribution = "balanced", random = rand) {
+  return distribution === "variable" && n > 1
+    ? 1 + random(n - 1)
+    : Math.ceil(n / 2);
+}
 function deal(r) {
   r.round++;
   const n = r.roundSize ?? Math.min(8, r.round + 3);
-  r.pulses = Array.from({ length: n }, (_, i) => i < Math.ceil(n / 2));
+  const surges = surgeCount(n, r.pulseDistribution);
+  r.pulses = Array.from({ length: n }, (_, i) => i < surges);
   for (let i = n - 1; i; i--) {
     const j = rand(i + 1);
     [r.pulses[i], r.pulses[j]] = [r.pulses[j], r.pulses[i]];

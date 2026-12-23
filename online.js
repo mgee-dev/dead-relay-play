@@ -1,5 +1,5 @@
 import { relayRoom } from "./relay.js?v=balance1";
-import { tools } from "./game.js?v=lifetime1";
+import { tools } from "./game.js?v=distribution1";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const token = (n) =>
@@ -20,6 +20,7 @@ export function guestView(r) {
     phase: r.phase,
     matchId: r.matchId ?? null,
     round: r.round,
+    pulseDistribution: r.pulseDistribution === "variable" ? "variable" : "balanced",
     turn: r.turn,
     max: r.max,
     players: r.players.map((p) => ({
@@ -108,6 +109,7 @@ export function readView(v) {
     phase: v.phase,
     winner: players.find((p) => p.id === v.turn).name,
     round: number(v.round, 100000),
+    pulseDistribution: v.pulseDistribution === "variable" ? "variable" : "balanced",
     max: number(v.max, 12),
     hand: list(v.hand),
     used: list(v.used),

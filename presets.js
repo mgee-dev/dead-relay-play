@@ -1,7 +1,7 @@
 export const presetKey = "dead-relay.presets.v1";
 export const maxPresets = 20;
 const reserved = ["classic", "quick match", "full kit", "no items", "custom"];
-export const presetFields = ["health", "initial", "refill", "size", "limit", "starter"];
+export const presetFields = ["health", "initial", "refill", "size", "limit", "starter", "distribution"];
 const allowed = {
   health: Array.from({length: 12}, (_, i) => String(i + 1)),
   initial: ["0", "1", "2", "3", "4"],
@@ -9,6 +9,7 @@ const allowed = {
   size: ["auto", "2", "3", "4", "5", "6", "7", "8"],
   limit: ["1", "2", "3", "all"],
   starter: ["random", "one", "two"],
+  distribution: ["balanced", "variable"],
   difficulty: ["Easy", "Medium", "Hard"],
 };
 export function validPresetName(name) {
@@ -19,7 +20,8 @@ export function cleanPreset(value) {
   if (!value || !validPresetName(value.name)) return null;
   const settings = {};
   for (const field of presetFields) {
-    const v = value.settings?.[field];
+    const v = field === "distribution" && value.settings?.[field] === undefined
+      ? "balanced" : value.settings?.[field];
     if (!allowed[field].includes(v)) return null;
     settings[field] = v;
   }

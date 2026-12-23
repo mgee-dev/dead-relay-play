@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { start, act, bot } from "./game.js";
+import { start, act, bot, surgeCount } from "./game.js";
 import { guestView, readView, validCode } from "./online.js";
 import { relayRoom } from "./relay.js";
 import { pulseDistance, pulseFrame } from "./pulse.js";
@@ -423,7 +423,7 @@ test("custom presets persist all match settings, validate names and reject inval
   const { presetKey, loadPresets, savePresets, validPresetName } = await import("./presets.js");
   const data = new Map();
   const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
-  const preset = { name: "My custom match", settings: { health: "7", initial: "3", refill: "auto", size: "8", limit: "all", starter: "two", difficulty: "Hard" } };
+  const preset = { name: "My custom match", settings: { health: "7", initial: "3", refill: "auto", size: "8", limit: "all", starter: "two", distribution: "variable", difficulty: "Hard" } };
   assert.ok(savePresets(storage, [preset]));
   assert.deepEqual(loadPresets(storage), [preset]);
   assert.equal(validPresetName("classic"), false);
@@ -438,4 +438,46 @@ test("custom presets persist all match settings, validate names and reject inval
   data.set(presetKey, "{broken");
   assert.deepEqual(loadPresets(storage), []);
   assert.equal(savePresets(undefined, [preset]), false);
+});
+
+
+test("variable round compositions preserve both pulse types while balanced is unchanged", () => {
+  for (let n = 2; n <= 8; n++) {
+    assert.equal(surgeCount(n, "balanced", () => { throw Error("unexpected random draw"); }), Math.ceil(n / 2));
+    assert.equal(surgeCount(n), Math.ceil(n / 2));
+    for (let roll = 0; roll < n - 1; roll++) {
+      assert.equal(surgeCount(n, "variable", (bound) => {
+        assert.equal(bound, n - 1);
+        return roll;
+      }), roll + 1);
+    }
+  }
+  const r = match();
+  r.roundSize = 6;
+  r.pulseDistribution = "variable";
+  r.startItems = r.refill = 0;
+  start(r);
+  for (let i = 0; i < 12; i++) {
+    const view = readView(guestView(r));
+    assert.equal(view.pulseDistribution, "variable");
+    assert.equal(view.total, 6);
+    assert.ok(view.bad >= 1 && view.bad <= 5);
+    assert.equal(view.bad, r.pulses.filter(Boolean).length);
+    assert.equal(guestView(r).pulses, undefined);
+    r.pulses = [false];
+    assert.ok(act(r, r.players[0], "Route", "one"));
+  }
+  r.pulseDistribution = "balanced";
+  start(r);
+  assert.equal(r.pulses.filter(Boolean).length, 3);
+});
+
+test("old saved presets load with balanced distribution", async () => {
+  const { cleanPreset, loadPresets } = await import("./presets.js");
+  const legacy = { name: "Old preset", settings: {
+    health: "6", initial: "2", refill: "auto", size: "auto", limit: "3", starter: "one",
+  }};
+  assert.equal(cleanPreset(legacy).settings.distribution, "balanced");
+  assert.equal(loadPresets({getItem: () => JSON.stringify([legacy])})[0].settings.distribution, "balanced");
+  assert.equal(cleanPreset({...legacy, settings: {...legacy.settings, distribution: "unknown"}}), null);
 });
