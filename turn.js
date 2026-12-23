@@ -17,7 +17,7 @@ const items = {
     "M12 2l9 4v6q-1 6-9 10-8-4-9-10V6z M8 12l3 3 5-6",
   ],
   Discard: [
-    "Remove the next pulse and reveal the following one. Keep your turn. Requires 2+ pulses.",
+    "Remove the next pulse and reveal the following one. 2+ pulses needed.",
     "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   ],
   Amplifier: [
@@ -61,20 +61,23 @@ export function turnPanel(g, me, turn, btn) {
   if (!me.hp) return html + "<p>Your grid is offline.</p>";
   if (!turn)
     return html + "<p>Waiting for the other grid to route a pulse.</p>";
-  const title = g.inverted
-    ? "Next pulse hidden"
-    : known == null
-      ? Math.round((g.bad / g.total) * 100) + "% surge chance"
-      : (g.peek != null
-          ? g.used.includes("Discard")
-            ? "Discard confirmed: "
-            : "Spyglass confirmed: "
-          : "Next pulse: ") +
-        (known ? "SURGE" : "CLEAR") + " · 100% certain";
-  html +=
-    '<div class="hint" aria-live="polite"><strong>' +
-    title +
-    "</strong></div>";
+  if (known !== null) {
+    const source = g.peek != null
+      ? g.used.includes("Discard") ? "Discard confirmed" : "Spyglass confirmed"
+      : "Next pulse confirmed";
+    html +=
+      '<div class="hint pulse-confirmed ' +
+      (known ? "confirmed-surge" : "confirmed-clear") +
+      '" role="status" aria-live="polite" aria-atomic="true">' +
+      '<span class="confirmed-source">' + source + '</span>' +
+      '<strong>' + (known ? "SURGE — DANGEROUS" : "CLEAR — SAFE") + '</strong>' +
+      '<span class="confirmed-certainty">100% certain</span></div>';
+  } else {
+    const title = g.inverted
+      ? "Next pulse hidden"
+      : Math.round((g.bad / g.total) * 100) + "% surge chance";
+    html += '<div class="hint" aria-live="polite"><strong>' + title + "</strong></div>";
+  }
   const available = g.hand.filter((a) => canChain(g, g.peek, a));
   if (g.used.includes("Jammer") && g.used.length === 2)
     html +=
