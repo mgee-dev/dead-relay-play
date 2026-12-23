@@ -398,6 +398,39 @@ output {
   color: #ffd187;
   margin-bottom: 4px;
 }
+.hint.pulse-confirmed {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid currentColor;
+  border-left-width: 4px;
+  background: #101c18;
+}
+.hint.pulse-confirmed.confirmed-clear {
+  color: #72ffad;
+}
+.hint.pulse-confirmed.confirmed-surge {
+  color: #ff7777;
+  background: #241719;
+}
+.hint.pulse-confirmed strong {
+  display: block;
+  color: inherit;
+  font-size: clamp(18px, 2.5vw, 25px);
+  font-weight: 800;
+  margin: 0;
+  letter-spacing: 0.025em;
+}
+.confirmed-source,
+.confirmed-certainty {
+  color: #e2e9e6;
+  font-size: 13px;
+}
+.confirmed-source {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
 .gear button {
   display: flex;
   align-items: center;
