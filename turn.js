@@ -9,7 +9,7 @@ const items = {
     "M6 5h12v16H6z M10 2h4 M13 8l-4 6h6l-4 5",
   ],
   Spyglass: [
-    "Reveal the exact next pulse (Clear or Surge) with 100% certainty. Only you can see it.",
+    "Reveal the next pulse.",
     "M15 15l6 6 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M6 10q0-4 4-4",
   ],
   Shield: [
