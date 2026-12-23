@@ -25,7 +25,7 @@ const items = {
     "M4 19V9h3v10z M11 19V3h3v16z M18 19V6h3v13z",
   ],
   Jammer: [
-    "Play first to keep control after routing. Only Inverter can follow.",
+    "Play first to keep control after firing a pulse. Only Inverter can follow.",
     "M4 4l16 16M4 12a8 8 0 0 1 8-8M20 12a8 8 0 0 1-8 8",
   ],
   Inverter: [
