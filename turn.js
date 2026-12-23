@@ -61,14 +61,6 @@ export function turnPanel(g, me, turn, btn) {
   if (!me.hp) return html + "<p>Your grid is offline.</p>";
   if (!turn)
     return html + "<p>Waiting for the other grid to route a pulse.</p>";
-  const tip =
-    known === true
-      ? "Route to the rival grid. A shield blocks one surge."
-      : known === false
-        ? "Route to your own grid to keep control. No power lost."
-        : g.hand.includes("Spyglass") && canChain(g, g.peek, "Spyglass")
-          ? "Spyglass reveals the exact next pulse, not just its probability."
-          : "Route a clear pulse to your grid for another turn. Send surges to the opponent’s grid.";
   const title = g.inverted
     ? "Next pulse hidden"
     : known == null
@@ -82,13 +74,11 @@ export function turnPanel(g, me, turn, btn) {
   html +=
     '<div class="hint" aria-live="polite"><strong>' +
     title +
-    "</strong>" +
-    tip +
-    "</div>";
+    "</strong></div>";
   const available = g.hand.filter((a) => canChain(g, g.peek, a));
   if (g.used.includes("Jammer") && g.used.length === 2)
     html +=
-      '<strong class="boost">Jammer paired · Route to keep control</strong>';
+      '<strong class="boost">Jammer paired · Item use complete</strong>';
   else if (g.used.length >= g.itemLimit && g.hand.length)
     html += '<strong class="boost">Item limit reached for this turn</strong>';
   if (g.mult === 2)
@@ -97,7 +87,7 @@ export function turnPanel(g, me, turn, btn) {
   if (available.length) {
     html +=
       "<small>" +
-      (g.used.length ? "Continue combo" : "1 · Optional item") +
+      (g.used.length ? "Optional items" : "1 · Optional items") +
       (Number.isFinite(g.itemLimit)
         ? " · " + g.used.length + "/" + g.itemLimit
         : "") +
@@ -144,12 +134,10 @@ export function turnPanel(g, me, turn, btn) {
     (available.length ? "2 · " : "") +
     'Route pulse</small><div class="choices">';
   for (const p of [me, ...rivals]) {
-    const suggested =
-      known !== null && (known ? p !== me && !p.shield : p === me);
     html += btn(
       "give",
       p === me ? "Your grid" : "Opponent’s grid",
-      suggested ? "hot" : "",
+      "",
       p.id,
     );
   }
