@@ -192,18 +192,27 @@ async function resolveTurn() {
       if (hit.surge && !hit.loss) seat?.querySelector(".grid-shield")?.remove();
       const result = document.createElement("strong");
       result.className = "signal-result";
-      result.textContent =
-        target.name +
-        " grid · " +
-        (hit.amplified ? "Amplified " : "") +
-        (hit.loss
-          ? "Surge −" + hit.loss + " power"
-          : hit.surge
-            ? "Surge absorbed by shield"
-            : "Clear");
+      const heading = document.createElement("span");
+      heading.className = "signal-heading";
+      heading.textContent = hit.loss
+        ? "SURGE — DANGEROUS"
+        : hit.surge
+          ? "SHIELD — BLOCKED"
+          : "CLEAR — SAFE";
+      const detail = document.createElement("span");
+      detail.className = "signal-detail";
+      detail.textContent =
+        (near ? "Your grid" : "Opponent’s grid") +
+        " · " +
+        (hit.amplified ? "Amplified · " : "") +
+        (hit.loss ? "−" + hit.loss + " power" : "No power lost");
+      result.append(heading, detail);
       screen.append(result);
     },
   });
+  if (match !== routedMatch) return;
+  // Give players a little longer to read the result without slowing the pulse itself.
+  await delay(300);
   if (match !== routedMatch) return;
   screen.replaceChildren();
   screen.className = "";
