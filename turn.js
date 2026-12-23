@@ -65,10 +65,10 @@ export function turnPanel(g, me, turn, btn) {
     known === true
       ? "Route to the rival grid. A shield blocks one surge."
       : known === false
-        ? "Buffer it to keep control. No power lost."
+        ? "Route to your own grid to keep control. No power lost."
         : g.hand.includes("Spyglass") && canChain(g, g.peek, "Spyglass")
           ? "Try the Spyglass first. It shows you the next pulse."
-          : "Buffer a clear pulse for another turn. Send surges to the rival grid.";
+          : "Route a clear pulse to your grid for another turn. Send surges to the opponent’s grid.";
   const title = g.inverted
     ? "Next pulse hidden"
     : known == null
@@ -149,7 +149,7 @@ export function turnPanel(g, me, turn, btn) {
       known !== null && (known ? p !== me && !p.shield : p === me);
     html += btn(
       "give",
-      p === me ? "Local buffer" : "Grid · " + p.name,
+      p === me ? "Your grid" : "Opponent’s grid",
       suggested ? "hot" : "",
       p.id,
     );
