@@ -6,6 +6,7 @@ import { help, turnPanel } from "./turn.js?v=lifetime1";
 import { pulseVisual } from "./pulse.js?v=cinema1";
 import { audio, sound, pulseSound } from "./audio.js?v=cinema1";
 import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js?v=lifetime1";
+import { maxPresets, presetFields, validPresetName, loadPresets, savePresets } from "./presets.js?v=1";
 
 let statsStorage;
 try { statsStorage = window.localStorage; } catch { /* Storage may be blocked. */ }
@@ -497,7 +498,10 @@ function matchOptions(shared) {
       ["one", shared ? "Player 1" : "You"],
       ["two", shared ? "Player 2" : "Computer"],
     ]) +
-    "<p>Both grids start with different sets when items are enabled. Steal and recovery items arrive only on refills. Keep up to four items.</p></fieldset>"
+    "<p>Both grids start with different sets when items are enabled. Steal and recovery items arrive only on refills. Keep up to four items.</p>" +
+    '<div class="preset-tools"><label for="preset-name">Preset name<input id="preset-name" maxlength="30" placeholder="Name your settings" autocomplete="off"></label>' +
+    '<div class="preset-actions"><button type="button" id="preset-save">Save preset</button><button type="button" id="preset-delete" disabled>Delete preset</button></div>' +
+    '<p id="preset-status" role="status">Saved presets stay in this browser.</p></div></fieldset>'
   );
 }
 function entry(op) {
@@ -528,18 +532,97 @@ function entry(op) {
         matchOptions(shared) +
         '<button class="hot">Start game</button></form>',
     );
-  const fields = ["health", "initial", "refill", "size"];
-  function loadPreset() {
-    const values = presets[$("#preset").value];
-    if (!values) return;
-    fields.forEach((id, i) => ($("#" + id).value = values[i]));
-    $("#limit").value = "3";
-    $("#starter").value = shared ? "random" : "one";
+  let savedPresets = loadPresets(statsStorage);
+  const picker = $("#preset"), nameField = $("#preset-name");
+  const status = (message) => { $("#preset-status").textContent = message; };
+  const savedValue = (name) => "saved:" + name;
+  function selectedPreset() {
+    return savedPresets.find(p => savedValue(p.name) === picker.value);
   }
+  function refreshPresets(value) {
+    picker.querySelector("optgroup")?.remove();
+    if (savedPresets.length) {
+      const group = document.createElement("optgroup");
+      group.label = "Your saved presets";
+      for (const p of savedPresets) {
+        const option = document.createElement("option");
+        option.value = savedValue(p.name);
+        option.textContent = p.name;
+        group.append(option);
+      }
+      picker.append(group);
+    }
+    picker.value = value;
+    $("#preset-delete").disabled = !selectedPreset();
+  }
+  function loadPreset() {
+    const saved = selectedPreset();
+    const values = Object.hasOwn(presets, picker.value) ? presets[picker.value] : null;
+    if (saved) {
+      for (const id of presetFields) $("#" + id).value = saved.settings[id];
+      if ($("#difficulty") && saved.settings.difficulty)
+        $("#difficulty").value = saved.settings.difficulty;
+      nameField.value = saved.name;
+    } else if (values) {
+      presetFields.slice(0, 4).forEach((id, i) => ($("#" + id).value = values[i]));
+      $("#limit").value = "3";
+      $("#starter").value = shared ? "random" : "one";
+      nameField.value = "";
+    }
+    $("#preset-delete").disabled = !saved;
+  }
+  refreshPresets("Classic");
   loadPreset();
+  function markCustom() {
+    picker.value = "Custom";
+    $("#preset-delete").disabled = true;
+  }
   $(".rules").onchange = (e) => {
     if (e.target.id === "preset") loadPreset();
-    else $("#preset").value = "Custom";
+    else if (presetFields.includes(e.target.id)) markCustom();
+  };
+  if ($("#difficulty")) $("#difficulty").onchange = markCustom;
+  $("#preset-save").onclick = () => {
+    const name = nameField.value.trim();
+    if (!validPresetName(name)) {
+      status("Use a unique name of 1–30 letters, numbers, spaces, hyphens or underscores. Built-in names are reserved.");
+      return;
+    }
+    const latest = loadPresets(statsStorage);
+    const existing = latest.findIndex(p => p.name.toLowerCase() === name.toLowerCase());
+    if (existing >= 0 && !confirm("Replace saved preset “" + latest[existing].name + "”?")) return;
+    if (existing < 0 && latest.length >= maxPresets) {
+      status("You can save up to " + maxPresets + " presets. Delete one first.");
+      return;
+    }
+    const settings = Object.fromEntries(presetFields.map(id => [id, $("#" + id).value]));
+    if ($("#difficulty")) settings.difficulty = $("#difficulty").value;
+    else if (existing >= 0 && latest[existing].settings.difficulty)
+      settings.difficulty = latest[existing].settings.difficulty;
+    const preset = {name, settings};
+    if (existing >= 0) latest[existing] = preset;
+    else latest.push(preset);
+    if (!savePresets(statsStorage, latest)) {
+      status("Could not save preset. Browser storage may be unavailable.");
+      return;
+    }
+    savedPresets = latest;
+    nameField.value = name;
+    refreshPresets(savedValue(name));
+    status("Preset saved.");
+  };
+  $("#preset-delete").onclick = () => {
+    const saved = selectedPreset();
+    if (!saved || !confirm("Delete saved preset “" + saved.name + "”?")) return;
+    const latest = loadPresets(statsStorage).filter(p => p.name.toLowerCase() !== saved.name.toLowerCase());
+    if (!savePresets(statsStorage, latest)) {
+      status("Could not delete preset. Browser storage may be unavailable.");
+      return;
+    }
+    savedPresets = latest;
+    nameField.value = "";
+    refreshPresets("Custom");
+    status("Preset deleted. Current settings are unchanged.");
   };
   $("form").onsubmit = (e) => {
     e.preventDefault();

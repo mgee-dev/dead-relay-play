@@ -1442,3 +1442,11 @@ dialog:has(#join) h2 {
   .lifetime-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lifetime-stats th, .lifetime-stats td { font-size: 11px; padding: 6px 3px; }
 }
+
+.preset-tools { grid-column: 1/-1; margin-top: 10px; padding-top: 10px; border-top: 1px solid #66533b; }
+.preset-tools #preset-name { width: 60%; min-width: 0; font: 16px monospace; }
+.preset-actions { display: flex; gap: 8px; margin-top: 8px; }
+.preset-actions button { flex: 1; text-align: center; }
+#preset-save { border-color: #488869; color: #9aefcc; }
+#preset-delete { color: #ffb1a8; }
+#preset-status { color: #c4c9c5; font-size: 12px; }

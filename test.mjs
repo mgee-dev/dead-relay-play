@@ -417,3 +417,25 @@ test("lifetime totals persist, deduplicate completed matches and separate shared
   assert.ok(saveLifetime(storage, emptyLifetime()));
   assert.equal(lifetimeReport(loadLifetime(storage)).totals.played, 0);
 });
+
+
+test("custom presets persist all match settings, validate names and reject invalid storage", async () => {
+  const { presetKey, loadPresets, savePresets, validPresetName } = await import("./presets.js");
+  const data = new Map();
+  const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
+  const preset = { name: "My custom match", settings: { health: "7", initial: "3", refill: "auto", size: "8", limit: "all", starter: "two", difficulty: "Hard" } };
+  assert.ok(savePresets(storage, [preset]));
+  assert.deepEqual(loadPresets(storage), [preset]);
+  assert.equal(validPresetName("classic"), false);
+  assert.equal(validPresetName("<img>"), false);
+  assert.equal(savePresets(storage, [preset, {...preset, name: "MY CUSTOM MATCH"}]), false);
+  assert.equal(savePresets(storage, [{...preset, settings: {...preset.settings, health: "99"}}]), false);
+  assert.deepEqual(loadPresets(storage), [preset]);
+  assert.ok(savePresets(storage, [{...preset, settings: {...preset.settings, limit: "1"}}]));
+  assert.equal(loadPresets(storage)[0].settings.limit, "1");
+  assert.ok(savePresets(storage, []));
+  assert.deepEqual(loadPresets(storage), []);
+  data.set(presetKey, "{broken");
+  assert.deepEqual(loadPresets(storage), []);
+  assert.equal(savePresets(undefined, [preset]), false);
+});
