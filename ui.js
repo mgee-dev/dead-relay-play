@@ -1,11 +1,11 @@
-import { room, guestView, readView, validCode } from "./online.js?v=distribution2";
+import { room, guestView, readView, validCode } from "./online.js?v=itemweights1";
 import { createMotion } from "./motion.js?v=pulse1";
 import { grab } from "./grab.js";
-import { start, act, bot } from "./game.js?v=distribution2";
-import { help, turnPanel } from "./turn.js?v=distribution2";
+import { start, act, bot } from "./game.js?v=itemweights1";
+import { help, turnPanel } from "./turn.js?v=itemweights1";
 import { pulseVisual } from "./pulse.js?v=cinema1";
 import { audio, sound, pulseSound } from "./audio.js?v=cinema1";
-import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js?v=distribution2";
+import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js?v=itemweights1";
 import { maxPresets, presetFields, validPresetName, loadPresets, savePresets } from "./presets.js?v=2";
 
 let statsStorage;
@@ -991,7 +991,9 @@ document.onclick = async (e) => {
       "How to play",
       "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. Balanced uses roughly equal counts; Variable favours roughly equal, one-third and two-thirds splits while allowing other mixed compositions. Both types are present at the start. With two pulses, the split is always one of each. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Jammer can pair with one Shield, Inverter, Repair Pack or Unstable Battery in either order. Choose one repair type. Discard before modifying a pulse to scan its replacement. Inverter hides the result until routing.</p>" +
         Object.entries(help)
-          .map(([a, v]) => "<p><em>" + a + "</em> · " + v + "</p>")
+          .map(([a, v]) => "<p><em>" + a + "</em>" +
+            (a === "Shield" ? " (Uncommon)" : a === "Unstable Battery" ? " (Rare)" : "") +
+            " · " + v + "</p>")
           .join("") +
         "<p>In Singleplayer, Easy sometimes guesses and plays one item at most. Medium uses the pulse counts and basic combinations. Hard plans around grid power, shields and item combinations. Pass & Play uses one device. For Online 1v1, host a room and share the code with a friend. Keep both tabs open. Reloading ends the match.</p>",
     );

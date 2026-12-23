@@ -1,4 +1,4 @@
-import { canChain } from "./game.js?v=distribution2";
+import { canChain } from "./game.js?v=itemweights1";
 const items = {
   "Repair Pack": [
     "Restore 1 power",
@@ -115,6 +115,8 @@ export function turnPanel(g, me, turn, btn) {
           '"/></svg><span>' +
           a +
           (count > 1 ? " ×" + count : "") +
+          (a === "Shield" ? '<span class="item-rarity">Uncommon</span>' :
+            a === "Unstable Battery" ? '<span class="item-rarity">Rare</span>' : "") +
           "<i>" +
           (blocked ||
             (a === "Unstable Battery" && me.hp === 1
@@ -125,7 +127,7 @@ export function turnPanel(g, me, turn, btn) {
           ? "glass"
           : a === "Unstable Battery"
             ? "rare"
-            : "",
+            : a === "Shield" ? "uncommon" : "",
         a,
         !!blocked,
       );

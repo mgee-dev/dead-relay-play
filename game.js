@@ -16,6 +16,17 @@ const tools = [
   "Amplifier",
   "Repair Pack",
 ];
+// Base refill shares sum to 95; the separate battery roll supplies the other 5%.
+const refillWeights = {
+  Spyglass: 14,
+  Discard: 12,
+  Jammer: 11,
+  Inverter: 13,
+  Steal: 12,
+  Shield: 9,
+  Amplifier: 12,
+  "Repair Pack": 12,
+};
 function drawItem(
   random = rand,
   held = [],
@@ -34,7 +45,7 @@ function drawItem(
     )
       return [];
     const weight = held.includes(item) ? 1 : recent.includes(item) ? 2 : 3;
-    return Array(weight).fill(item);
+    return Array(weight * refillWeights[item]).fill(item);
   });
   return choices[random(choices.length)];
 }

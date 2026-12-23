@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { start, act, bot, surgeCount } from "./game.js";
+import { start, act, bot, surgeCount, drawItem } from "./game.js";
 import { guestView, readView, validCode } from "./online.js";
 import { relayRoom } from "./relay.js";
 import { pulseDistance, pulseFrame } from "./pulse.js";
@@ -487,4 +487,23 @@ test("old saved presets load with balanced distribution", async () => {
   assert.equal(cleanPreset(legacy).settings.distribution, "balanced");
   assert.equal(loadPresets({getItem: () => JSON.stringify([legacy])})[0].settings.distribution, "balanced");
   assert.equal(cleanPreset({...legacy, settings: {...legacy.settings, distribution: "unknown"}}), null);
+});
+
+
+test("weighted refills preserve the battery roll and inventory constraints", () => {
+  const expected = { Spyglass: 14, Discard: 12, Jammer: 11, Inverter: 13, Steal: 12, Shield: 9, Amplifier: 12, "Repair Pack": 12 };
+  const counts = {};
+  for (let i = 0; i < 285; i++) {
+    const item = drawItem(n => { assert.ok(n === 20 || n === 285); return n === 20 ? 1 : i; });
+    counts[item] = (counts[item] ?? 0) + 1;
+  }
+  for (const [item, weight] of Object.entries(expected)) assert.equal(counts[item], weight * 3);
+  assert.equal(drawItem(() => 0), "Unstable Battery");
+  let size;
+  drawItem(n => { size = n; return 0; }, ["Shield", "Unstable Battery"], ["Spyglass"], []);
+  assert.equal(size, 285 - 18 - 14);
+  for (let i = 0; i < 1; i++) {
+    const item = drawItem(n => n - 1, ["Shield", "Shield", "Unstable Battery"], [], ["Repair Pack"], 1);
+    assert.ok(!["Shield", "Unstable Battery", "Repair Pack"].includes(item));
+  }
 });

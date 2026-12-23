@@ -490,6 +490,19 @@ output {
   border-color: #ba8a3e;
   background: #302510;
 }
+.gear .uncommon {
+  color: #a8d8ff;
+  border-color: #548ab4;
+  background: #142331;
+}
+.gear .item-rarity {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 
 @media (max-width: 900px) {
   #scene {
