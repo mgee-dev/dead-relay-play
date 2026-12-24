@@ -1,11 +1,11 @@
-import { room, guestView, readView, validCode } from "./online.js?v=itemweights1";
+import { room, guestView, readView, validCode } from "./online.js?v=itemweights2";
 import { createMotion } from "./motion.js?v=pulse1";
 import { grab } from "./grab.js";
-import { start, act, bot } from "./game.js?v=itemweights1";
-import { help, turnPanel } from "./turn.js?v=itemweights1";
+import { start, act, bot } from "./game.js?v=itemweights2";
+import { help, turnPanel } from "./turn.js?v=itemweights2";
 import { pulseVisual } from "./pulse.js?v=cinema1";
 import { audio, sound, pulseSound } from "./audio.js?v=cinema1";
-import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js?v=itemweights1";
+import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js?v=itemweights2";
 import { maxPresets, presetFields, validPresetName, loadPresets, savePresets } from "./presets.js?v=2";
 
 let statsStorage;

@@ -21,11 +21,11 @@ const refillWeights = {
   Spyglass: 14,
   Discard: 12,
   Jammer: 11,
-  Inverter: 13,
+  Inverter: 12,
   Steal: 12,
   Shield: 9,
   Amplifier: 12,
-  "Repair Pack": 12,
+  "Repair Pack": 13,
 };
 function drawItem(
   random = rand,

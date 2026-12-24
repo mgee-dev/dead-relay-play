@@ -1,4 +1,4 @@
-import { tools } from "./game.js?v=itemweights1";
+import { tools } from "./game.js?v=itemweights2";
 
 export const lifetimeKey = "dead-relay.lifetime.v1";
 const items = [...tools, "Unstable Battery"];
