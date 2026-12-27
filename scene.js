@@ -169,7 +169,7 @@ function prop(name) {
 }
 export function create(options) {
   const r = new T.WebGLRenderer({
-      alpha: false,
+      alpha: true,
       antialias: graphicsQuality(options) !== "Low",
     }),
     s = new T.Scene(),

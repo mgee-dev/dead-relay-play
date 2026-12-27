@@ -32,23 +32,23 @@ The compatibility assets use local procedural art. To reproduce them, render the
 
 ## Performance and verification
 
-The baseline was main at `6b65305`. Both builds used a fresh local page, the same Echo match, 1440 × 920 or 390 × 844 viewport, camera motion off, and a 4.2-second settled sample. Headless Edge used software WebGL on a Windows desktop. CPU time is the 95th percentile of rendering submission, and FPS counts rendered frames. Initial and detailed load are measured from navigation. High and Ultra now paint the chamber while detailed shaders and reflections prepare.
+The baseline was main at `6b65305`. Both builds used a fresh local page, the same Echo match, 1440 × 920 or 390 × 844 viewport, camera motion off, and a 4.2-second settled sample. Headless Edge used WebGL on a Windows desktop with an Intel Arc 140V GPU. The phone viewport used the same desktop hardware. CPU time is the 95th percentile of rendering submission, and FPS counts rendered frames. Initial and detailed load are measured from navigation. High and Ultra now paint the chamber while detailed shaders and reflections prepare.
 
 | Build / view | FPS | CPU p95 | Draw calls | Triangles | Initial / detailed load |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Original Low / desktop | 15.2 | 4.5 ms | 93 | 7,954 | 0.91 s |
-| 2.0 Low / desktop | 15.0 | 5.6 ms | 108 | 10,902 | 1.18 s |
+| Original Low / desktop | 15.2 | 4.5 ms | 93 | 7,954 | 0.90 s |
+| 2.0 Low / desktop | 15.2 | 5.8 ms | 108 | 10,902 | 1.21 s |
 | Original standard / desktop | 30.0 | 6.2 ms | 95 | 7,958 | 1.04 s |
-| 2.0 High / desktop | 30.0 | 6.9 ms | 112 | 10,924 | 1.22 / 3.44 s |
-| 2.0 Ultra / desktop | 29.9 | 8.2 ms | 113 | 11,044 | 1.34 / 3.37 s |
+| 2.0 High / desktop | 30.0 | 6.7 ms | 112 | 10,924 | 1.24 / 3.29 s |
+| 2.0 Ultra / desktop | 29.9 | 7.4 ms | 113 | 11,044 | 1.25 / 5.16 s |
 | Original Low / phone | 15.0 | 4.7 ms | 95 | 7,978 | 0.40 s |
-| 2.0 Low / phone | 15.0 | 4.8 ms | 108 | 10,902 | 0.50 s |
+| 2.0 Low / phone | 15.0 | 4.2 ms | 108 | 10,902 | 0.48 s |
 | Original standard / phone | 29.7 | 6.0 ms | 97 | 7,982 | 0.43 s |
-| 2.0 High / phone | 29.9 | 7.4 ms | 112 | 10,924 | 0.55 / 0.91 s |
-| 2.0 Ultra / phone | 30.0 | 7.2 ms | 113 | 11,044 | 0.47 / 0.88 s |
+| 2.0 High / phone | 30.2 | 7.1 ms | 112 | 10,924 | 0.52 / 0.81 s |
+| 2.0 Ultra / phone | 30.0 | 7.7 ms | 113 | 11,044 | 0.52 / 0.92 s |
 
 The observed uncompressed local resources for a fresh 3D session grew from about 1.06 MB to 1.09 MB. The complete compatibility artwork grew from 552 KB to 613 KB, with only the active artwork fetched. Echo’s initial reduced-motion chamber artwork went from about 150 KB for the old still and idle sheet to 39 KB for the new still alone.
 
-Desktop High used 15.2 MiB of reported JS heap during the sample, compared with 10.3 MiB on the original standard setting. The warmed desktop renderer stayed at 48 geometries and 11 textures across repeated robot switches and replays. Before the detailed materials loaded, the counts were 42 geometries and 7 textures. Browser resource counts cover loaded graphics objects. Hardware iPhone and iPad timings, GPU memory, and long-session heap behaviour remain unmeasured.
+Desktop High used 12.2 MiB of reported JS heap during the sample, compared with 10.3 MiB on the original standard setting. The warmed desktop renderer stayed at 48 geometries and 11 textures across repeated robot switches and replays. Before the detailed materials loaded, the counts were 42 geometries and 7 textures. Browser resource counts cover loaded graphics objects. Hardware iPhone and iPad timings, GPU memory, and long-session heap behaviour remain unmeasured.
 
-All 50 regression tests passed. Browser checks exercised all five robots, all presets, persisted settings, reduced-motion loads, replays, and a switch from WebGL to compatibility mode. Phone and tablet layouts ran in WebKit and the desktop layout ran in Edge. A live relay match completed between an Edge host and a WebKit guest with matching match records.
+All 50 regression tests passed. Browser checks exercised all five robots, all presets, persisted settings, transparent item icons, reduced-motion loads, replays, and a switch from WebGL to compatibility mode. Phone and tablet layouts ran in WebKit and the desktop layout ran in Edge. A live relay match completed between an Edge host and a WebKit guest with matching match records.
