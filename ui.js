@@ -1,5 +1,5 @@
 import { room, guestView, readView, validCode } from "./online.js?v=itemweights2";
-import { createMotion } from "./motion.js?v=pulse1";
+import { createMotion } from "./motion.js?v=chamber1";
 import { grab } from "./grab.js";
 import { start, act, bot } from "./game.js?v=itemweights2";
 import { help, turnPanel } from "./turn.js?v=itemweights2";
@@ -90,7 +90,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=cinema1")
+  import("./scene.js?v=chamber1")
     .then((m) => {
       scene = m.create();
       apply();
@@ -139,6 +139,7 @@ async function showItem(item) {
   clearTimeout(timer);
   $("output").textContent = "";
   const { name, actor, change } = item;
+  scene?.itemLight?.(name);
 
   const playerItem = game.turn === game.you && !o["Reduced motion"];
 
