@@ -382,7 +382,7 @@ export function createRobot(identity, surfaces) {
       when = t;
       accent.setHex(reactionColors[kind]);
     },
-    pose(t, still, low) {
+    pose(t, still, low, round) {
       if (still) t = 0;
       const phase = (t % opponents[id].idleMs) / opponents[id].idleMs,
         b = Math.sin(phase * Math.PI * 2);
@@ -410,6 +410,32 @@ export function createRobot(identity, surfaces) {
         mood.roll * (tilt - 0.35 * glance),
       );
       emitter.color.copy(baseColor).lerp(accent, 0.41 * gesture);
+      if (round && !still) {
+        const ready = round.inspection,
+          time = round.t;
+        switch (id) {
+          case "echo":
+            head.rotation.y += ready * Math.sin(time * 16) * 0.25;
+            head.rotation.x += ready * 0.14;
+            break;
+          case "bastion":
+            head.position.y -= ready * 0.14;
+            head.rotation.x += ready * 0.11;
+            break;
+          case "flux":
+            head.rotation.z += ready * Math.sin(time * 88) * 0.12;
+            head.rotation.y += ready * Math.cos(time * 61) * 0.1;
+            break;
+          case "cipher":
+            head.rotation.y += ready * Math.sin(time * 13) * 0.26;
+            emitter.color.multiplyScalar(1 + 0.19 * ready);
+            break;
+          case "apex":
+            head.rotation.x -= ready * 0.08;
+            head.rotation.z += ready * 0.07 * (time < 0.82 ? 1 : -1);
+            break;
+        }
+      }
       drive(head.position, gesture);
       animate(b, glance, tilt, blink, low ? Math.floor(t / 100) * 100 : t);
     },

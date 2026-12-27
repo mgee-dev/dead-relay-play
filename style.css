@@ -1635,3 +1635,37 @@ dialog:has(.completed-log) {
     gap: 7px;
   }
 }
+
+.round-canvas {
+  position: absolute;
+  pointer-events: none;
+}
+.round-banner {
+  position: absolute;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 9px 15px;
+  width: max-content;
+  max-width: calc(100vw - 28px);
+  padding: 10px 15px;
+  border: 1px solid #9f8761;
+  color: #eee0c4;
+  background: #172123f5;
+  font: 600 13px/1.4 var(--mono);
+}
+.round-banner span {
+  color: #b7cdc7;
+}
+.round-banner button {
+  cursor: pointer;
+  color: #eee0c4;
+  padding-inline: 10px;
+}
+.round-banner button:focus-visible {
+  outline-offset: 3px;
+}

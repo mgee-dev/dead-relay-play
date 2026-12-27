@@ -1,3 +1,5 @@
+import { roundCue, roundFrame, replayRound } from "./round-cues.js";
+import { createRoundScene } from "./round-scene.js";
 import { Group, PointLight } from "./three/three.module.min.js";
 import { createItemScene } from "./item-scene.js";
 import { itemCues, itemFrame, receivedItem, remainingItems } from "./item-cues.js";
@@ -1702,4 +1704,100 @@ test("cached item transforms survive 60 replay activations per item, including s
     }
     replay.dispose();
   }
+});
+
+test("round presentation uses public counts and only the visible receiving hand", () => {
+  const previous = {
+    matchId: "test",
+    you: "one",
+    hand: ["Shield", "Discard"],
+    players: [
+      { id: "one", count: 2 },
+      { id: "two", count: 3 },
+    ],
+  };
+  const next = {
+    ...previous,
+    round: 2,
+    total: 5,
+    bad: 3,
+    pulses: [true, false, true, true, false],
+    hand: ["Shield", "Discard", "Shield", "Jammer"],
+    players: [
+      { id: "one", count: 4 },
+      { id: "two", count: 4 },
+    ],
+  };
+  assert.deepEqual(roundCue(previous, next), {
+    round: 2,
+    opening: false,
+    clear: 2,
+    surge: 3,
+    carried: ["Shield", "Discard"],
+    deliveries: [
+      { name: "Jammer", slot: 2, near: true },
+      { slot: 0, near: true },
+      { slot: 0, near: false },
+    ],
+  });
+  assert.ok(
+    roundCue(previous, { ...next, covered: true }).deliveries.every(
+      (item) => !item.name,
+    ),
+  );
+  assert.deepEqual(
+    roundCue(previous, {
+      ...next,
+      players: previous.players,
+      hand: previous.hand,
+    }).deliveries,
+    [],
+  );
+  assert.equal(roundCue(null, { ...next, round: 1 }).opening, true);
+  assert.deepEqual(replayRound({ round: 3, total: 4, surges: 2 }), {
+    round: 3,
+    opening: false,
+    clear: 2,
+    surge: 2,
+    carried: [],
+    deliveries: [],
+  });
+});
+
+test("round scene reuses and restores presentation meshes across 120 transitions", () => {
+  const hub = new Group(),
+    part = new Group();
+  part.position.set(3, 2, 1);
+  const renderer = createRoundScene(hub, { Shield: part });
+  const cue = {
+    deliveries: [
+      { name: "Shield", near: true, slot: 1 },
+      { near: false, slot: 1 },
+    ],
+  };
+  const inspect = () => {
+    const nodes = [];
+    hub.traverse((node) =>
+      nodes.push([
+        node.uuid,
+        node.position.toArray(),
+        node.rotation.toArray(),
+        node.scale.toArray(),
+      ]),
+    );
+    return nodes;
+  };
+  renderer.draw(roundFrame(0.72, true), cue, "Ultra");
+  const warm = inspect();
+  assert.equal(renderer.draw(null), true);
+  const rest = inspect();
+  assert.notDeepEqual(warm, rest);
+  assert.equal(renderer.draw(null), false);
+  for (let i = 0; i < 120; i++) {
+    renderer.draw(roundFrame(0.72, true), { ...cue }, "Ultra");
+    assert.deepEqual(inspect(), warm);
+    renderer.draw(null);
+    assert.deepEqual(inspect(), rest);
+  }
+  assert.deepEqual(part.position.toArray(), [3, 2, 1]);
 });
