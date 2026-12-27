@@ -4,11 +4,11 @@ import {
   replayController,
   replaySeats,
   replaySpeeds,
-} from "./replay.js?v=replay1";
+} from "./replay.js?v=items2";
 import { eventText } from "./history-view.js?v=robots1";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, pulseSound, sound } from "./audio.js?v=replay1";
-import { itemVisual } from "./item-visual.js?v=replay1";
+import { itemVisual } from "./item-visual.js?v=items2";
 
 function wait(ms, signal) {
   return new Promise((resolve) => {
@@ -42,7 +42,7 @@ function marker(event) {
 export function mountReplay(
   root,
   record,
-  { stage, screen, options, scene, showScene, exit, icon, error },
+  { screen, options, scene, showScene, exit, error },
 ) {
   const track = buildReplay(record);
   let perspective = record.perspective ?? 0;
@@ -106,7 +106,14 @@ export function mountReplay(
       replay: true,
       inverted: frameForScene.inverted,
       mult: frameForScene.mult,
-      players: frameForScene.power.map((hp) => ({ hp })),
+      skip: frameForScene.skip,
+      you: perspective,
+      turn: frameForScene.actor,
+      players: frameForScene.power.map((hp, id) => ({
+        id,
+        hp,
+        shield: frameForScene.shields[id],
+      })),
     };
   }
   function refreshScene() {
@@ -116,7 +123,7 @@ export function mountReplay(
     screen.replaceChildren();
     screen.className = "";
     delete screen.dataset.item;
-    scene()?.itemLight?.(null);
+    scene()?.drawItem?.(null);
   }
 
   function paint(frame, playback) {
@@ -132,7 +139,8 @@ export function mountReplay(
         (seat.active ? " active" : "");
       grid.querySelector("small").textContent =
         (seat.near ? "Near grid" : "Far grid") +
-        (seat.shield ? " · Shield" : "");
+        (seat.shield ? " · Shield" : "") +
+        (frame.skip && !seat.active ? " · Jammed" : "");
       grid
         .querySelector("small")
         .classList.toggle("replay-shield", seat.shield);
@@ -237,6 +245,7 @@ export function mountReplay(
             launch: () => pulseSound(opts, hit, "launch", { signal, speed }),
             impact: () => {
               pulseSound(opts, hit, "impact", { signal, speed });
+              if (e.blocked) scene()?.consumeShield?.(e.target === perspective);
               if (record.mode === "solo" && e.surge)
                 scene()?.react?.(e.blocked ? "shield" : "hit");
               arrive();
@@ -244,39 +253,35 @@ export function mountReplay(
           },
         );
       } else if (e.kind === "item") {
-        scene()?.itemLight?.(e.item);
-        if (record.mode === "solo")
-          scene()?.react?.(
-            e.change > 0 ? "recover" : e.change < 0 ? "hit" : "item",
-          );
-        sound(opts, true, { signal, speed });
-        const { image, label } = itemVisual(
+        await itemVisual(
+          screen,
+          scene(),
           {
             name: e.item,
             actor: record.players[e.actor],
-            change: e.change,
+            near: e.actor === perspective,
           },
-          icon,
+          {
+            change: e.change,
+            detail:
+              e.item === "Discard"
+                ? "Discarded " + (e.discarded ? "Surge" : "Clear")
+                : undefined,
+          },
+          opts,
+          {
+            signal,
+            speed,
+            arrive,
+            reveal() {
+              sound(opts, true, { signal, speed });
+              if (record.mode === "solo")
+                scene()?.react?.(
+                  e.change > 0 ? "recover" : e.change < 0 ? "hit" : "item",
+                );
+            },
+          },
         );
-        const box = stage.getBoundingClientRect();
-        const x = box.left + box.width / 2;
-        const y = box.top + box.height * 0.47;
-        if (y > 80 && y + 48 < innerHeight) {
-          image.style.left = label.style.left = x + "px";
-          image.style.top = y + "px";
-          label.style.top = y + Math.min(85, box.height * 0.23) + "px";
-        }
-        const length =
-          (opts["Reduced motion"] ? 280 : opts["Low performance"] ? 630 : 980) /
-          speed;
-        image.style.animationDuration = length + "ms";
-        screen.className = "resolving item-use";
-        screen.dataset.item = e.item;
-        screen.append(image, label);
-        await wait(length * 0.55, signal);
-        if (signal.aborted) return;
-        arrive();
-        await wait(length * 0.45, signal);
       } else {
         if (record.mode === "solo" && e.kind === "round")
           scene()?.react?.("round");

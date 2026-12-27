@@ -15,10 +15,10 @@ import {
   paintWinChart,
 } from "./history-view.js?v=robots1";
 import { room, guestView, readView, validCode } from "./online.js?v=ai2";
-import { createMotion } from "./motion.js?v=graphics2";
-import { mountReplay } from "./replay-view.js?v=robots1";
-import { itemVisual } from "./item-visual.js?v=replay1";
-import { grab } from "./grab.js";
+import { createMotion } from "./motion.js?v=items2";
+import { mountReplay } from "./replay-view.js?v=items2";
+import { itemVisual } from "./item-visual.js?v=items2";
+import { receivedItem } from "./item-cues.js?v=items2";
 import { start, act, bot } from "./game.js?v=ai2";
 import { help, turnPanel } from "./turn.js?v=ai2";
 import { pulseVisual } from "./pulse.js?v=replay1";
@@ -143,7 +143,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=graphics2")
+  import("./scene.js?v=items2")
     .then((m) => {
       if (o["Compatibility mode"] || $("#scene").classList.contains("motion")) return;
       scene = m.create(o);
@@ -178,6 +178,7 @@ const btn = (op, label, cls = "", id = "", off = false) =>
 
 let match,
   botTimer,
+  itemController,
   animating = false;
 const screen = document.createElement("div");
 screen.id = "impact";
@@ -188,47 +189,84 @@ function icon(name) {
   return "./assets/" + name.toLowerCase().replaceAll(" ", "-") + ".png";
 }
 async function showItem(item) {
+  const current = match,
+    previous = game;
+  const actor = current.players.find((player) => player.name === item.actor);
+  if (!actor || !previous) return render();
+  const controller = new AbortController();
+  itemController?.abort();
+  itemController = controller;
   animating = true;
   cancelHold();
   clearTimeout(timer);
+  main.setAttribute("aria-busy", "true");
   $("output").textContent = "";
-  const { name, actor, change } = item;
-  scene?.itemLight?.(name);
-  if (match.opponent)
-    scene?.react?.(change > 0 ? "recover" : change < 0 ? "hit" : "item");
-
-  const playerItem = game.turn === game.you && !o["Reduced motion"];
-
+  const near = actor.id === previous.you;
   const top = scrollY;
-  if (playerItem && innerWidth <= 900) window.scrollTo(0, 0);
-  screen.className = "resolving";
-  screen.dataset.item = name;
-  const { image, label } = itemVisual({ name, actor, change }, icon);
-  if (playerItem) {
-    const source = scene?.pickup(name);
-    if (source) {
-      const end = await grab(screen, source, image).catch(() => null);
-      if (end) {
-        image.style.left = label.style.left = end.x + "px";
-        image.style.top = end.y + "px";
-        label.style.top =
-          Math.min(
-            innerHeight - 48,
-            end.y + Math.min(135, innerHeight * 0.16),
-          ) + "px";
+  if (near && !o["Reduced motion"] && innerWidth <= 900 && top)
+    window.scrollTo(0, 0);
+  const guest = !!link && !link.host;
+  const peek =
+    near && !current.covered ? (guest ? current.peek : actor.peek) : null;
+  const scan =
+    (item.name === "Spyglass" || item.name === "Discard") &&
+    typeof peek === "boolean"
+      ? "Scan · " + (peek ? "Surge" : "Clear")
+      : null;
+  const detail = [
+    item.name === "Discard" && current.last
+      ? "Discarded " + current.last
+      : null,
+    scan,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const stolen =
+    item.name === "Steal" && near && !current.covered
+      ? receivedItem(previous.hand, guest ? current.hand : actor.hand)
+      : undefined;
+  let arrived = false;
+  try {
+    await itemVisual(
+      screen,
+      scene,
+      { name: item.name, actor: item.actor, near },
+      {
+        change: item.change,
+        detail: stolen ? "Received " + stolen : detail,
+        stolen,
+      },
+      o,
+      {
+        signal: controller.signal,
+        active: () => match === current,
+        reveal() {
+          sound(o, true, { signal: controller.signal });
+          if (current.opponent)
+            scene?.react?.(
+              item.change > 0 ? "recover" : item.change < 0 ? "hit" : "item",
+            );
+        },
+        arrive() {
+          arrived = true;
+          render(true, true);
+        },
+      },
+    );
+  } finally {
+    if (itemController === controller) {
+      itemController = null;
+      main.removeAttribute("aria-busy");
+      animating = false;
+      if (match === current) {
+        if (!arrived) render(true, true);
+        scheduleBot(current);
+        if (near && !match.covered && top) window.scrollTo(0, top);
       }
     }
   }
-  screen.className = "resolving item-use";
-  screen.append(image, label);
-  await delay(o["Reduced motion"] ? 220 : 980);
-  screen.replaceChildren();
-  screen.className = "";
-  delete screen.dataset.item;
-  animating = false;
-  render();
-  if (playerItem && !match.covered && top) window.scrollTo(0, top);
 }
+
 async function resolveTurn() {
   recordCompletion(match);
   if (match.item) {
@@ -259,7 +297,10 @@ async function resolveTurn() {
       if (power) power.textContent = powerLabel(target, match.max);
       const gauge = seat?.querySelector(".power-gauge");
       if (gauge) gauge.innerHTML = powerSegments(target.hp, match.max);
-      if (hit.surge && !hit.loss) seat?.querySelector(".grid-shield")?.remove();
+      if (hit.surge && !hit.loss) {
+        scene?.consumeShield?.(near);
+        seat?.querySelector(".grid-shield")?.remove();
+      }
       const result = document.createElement("strong");
       result.className = "signal-result";
       const heading = document.createElement("span");
@@ -477,6 +518,8 @@ window.addEventListener("pageshow", (e) => {
 });
 
 function menu() {
+  itemController?.abort();
+  itemController=null;
   stopReplay();
   animating = false;
   screen.replaceChildren();
@@ -689,12 +732,10 @@ function openReplay(record) {
   modal.close();
   window.scrollTo(0, 0);
   replay = mountReplay(main, record, {
-    stage: $("#scene"),
     screen,
     options: o,
     scene: () => scene,
     showScene: presentScene,
-    icon,
     error: () =>
       toast("Replay paused. You can still seek through recorded events."),
     exit(index) {
@@ -1098,7 +1139,7 @@ function restart() {
 function active() {
   return match.players.find((x) => x.id === match.turn);
 }
-function render(routed = false) {
+function render(routed = false, holdBot = false) {
   clearTimeout(botTimer);
   const r = match,
     me = r.shared ? active() : r.players[0];
@@ -1150,13 +1191,17 @@ function render(routed = false) {
   }
   apply();
 
-  if (r.phase === "play" && active().ai) {
+  if(!holdBot)scheduleBot(r);
+}
+function scheduleBot(r) {
+  if (r.phase === "play" && active()?.ai) {
     botTimer = setTimeout(() => {
       bot(r, active());
       resolveTurn();
     }, 1150);
   }
 }
+
 function play(value, target) {
   if (link) {
     if (!game || pending || game.turn !== game.you || game.phase !== "play")
