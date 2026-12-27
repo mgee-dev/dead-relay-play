@@ -21,7 +21,15 @@ import {
   detailedMarkup,
   paintWinChart,
 } from "./history-view.js?v=item-engine";
-import { room, guestView, readView, validCode } from "./online.js?v=item-engine";
+import { room, guestView, readView, validCode } from "./online.js?v=online2";
+import {
+  applyGuestMove,
+  moveCommand,
+  revisionNumber,
+  sessionStore,
+  validAck,
+  validMove,
+} from "./online-session.js?v=online2";
 import { createMotion } from "./motion.js?v=env1-shutters";
 import { mountReplay } from "./replay-view.js?v=item-engine";
 import { itemVisual } from "./item-visual.js?v=item-engine";
@@ -360,11 +368,82 @@ async function resolveTurn() {
 
 let revision = 0,
   pending = false,
-  queue = Promise.resolve();
+  queue = Promise.resolve(),
+  connection = "",
+  binding,
+  guestSnapshot,
+  remoteAck,
+  guestMove,
+  historyFlow,
+  historyCache,
+  rematchId,
+  rematchScheduled = false;
+let tabStorage;
+try {
+  tabStorage = window.sessionStorage;
+} catch {}
+const onlineSave = sessionStore(tabStorage);
+const connected = () => connection === "Connected";
+
+function showConnection() {
+  if (!link) return;
+  const label =
+    pending && connected() && !link.host ? "Waiting for host" : connection;
+  $("#status").textContent = label + " · " + (link.host ? "Host" : "Guest");
+  const notice = $(".connection-notice");
+  if (notice) {
+    notice.textContent = !connected()
+      ? "Game actions are paused while the relay reconnects."
+      : guestMove
+        ? "Waiting for the host to confirm your action."
+        : historyFlow
+          ? "Sending the match log before rematch."
+          : rematchId ? "Starting the rematch…" : "";
+    notice.hidden = !notice.textContent;
+  }
+  for (const button of main.querySelectorAll(
+    '[data-op="give"],[data-op="play"],[data-op="pick"],[data-op="reset"]',
+  )) {
+    const lock =
+      !connected() ||
+      Boolean(pending) ||
+      (button.dataset.op === "reset" && Boolean(historyFlow || rematchId));
+    if (lock && !button.disabled) {
+      button.disabled = true;
+      button.dataset.connectionLock = "true";
+    } else if (!lock && button.dataset.connectionLock) {
+      delete button.dataset.connectionLock;
+      button.disabled = false;
+    }
+  }
+}
+
+function scheduleRematch() {
+  if (!link?.host || !rematchId || rematchScheduled || !connected() || historyFlow) return;
+  rematchScheduled = true;
+  enqueue(() => {
+    rematchScheduled = false;
+    if (!connected() || historyFlow) return;
+    const current = rematchId === match?.matchId && match?.phase === "end";
+    rematchId = null;
+    if (current) return restart();
+    showConnection();
+  });
+}
+
+function checkpointRoom() {
+  if (!binding || !match?.matchId || !link) return;
+  // The full authoritative state only goes into the host's own tab storage.
+  const snapshot = link.host
+    ? { ...match, item: null, effect: null }
+    : guestSnapshot;
+  if (snapshot)
+    onlineSave.match(binding, { revision, snapshot, remoteAck, guestMove });
+}
 function onlineMenu() {
   popup(
     "Online 1v1",
-    "<p>Play a friend on a second device. The host runs the match. Keep both tabs open and awake.</p>" +
+    "<p>Play a friend on a second device. The host runs the match. A paired room can reconnect for up to 10 minutes.</p>" +
       btn("relay", "Host with relay") +
       '<p class="privacy">Game messages are encrypted and sent through ppng.io over HTTPS.</p>' +
       '<form id="join"><label>Room code<input id="code" maxlength="18" autocorrect="off" autocapitalize="characters" autocomplete="off" spellcheck="false" required placeholder="12 characters"></label><button>Join game</button><p role="alert"></p></form>' +
@@ -395,113 +474,258 @@ function disconnect() {
   const old = link;
   link = null;
   old?.close();
-  main.removeAttribute("aria-busy");
+  onlineSave.clear();
   pending = false;
   revision = 0;
   queue = Promise.resolve();
+  connection = "";
+  binding =
+    guestSnapshot =
+    remoteAck =
+    guestMove =
+    historyFlow =
+    historyCache =
+      null;
+  rematchId = null;
+  rematchScheduled = false;
+  main.removeAttribute("aria-busy");
   $("#status").textContent = $("#scene").classList.contains("motion")
     ? "Local · Lite"
     : "Local play";
 }
-function connectRoom(code) {
+function resumeRoom() {
+  const saved = onlineSave.load();
+  if (!saved) return false;
+  try {
+    const { snapshot } = saved.app;
+    if (saved.relay.host) {
+      if (
+        !snapshot.online ||
+        !snapshot.stats ||
+        !Array.isArray(snapshot.pulses) ||
+        snapshot.players?.length !== 2 ||
+        !["play", "end"].includes(snapshot.phase)
+      )
+        throw Error("Invalid host snapshot");
+      readView(guestView(snapshot));
+      match = { ...snapshot, itemLimit: snapshot.itemLimit ?? Infinity };
+    } else {
+      guestSnapshot = snapshot;
+      match = readView({ ...snapshot, item: null, effect: null });
+    }
+  } catch {
+    onlineSave.clear();
+    match = null;
+    return false;
+  }
+  binding = saved.relay.binding;
+  revision = saved.app.revision;
+  remoteAck = validAck(saved.app.remoteAck) ? saved.app.remoteAck : null;
+  guestMove = validMove(saved.app.guestMove) ? saved.app.guestMove : null;
+  pending = !!guestMove;
+  game = null;
+  connectRoom(null, saved.relay);
+  return true;
+}
+
+function connectRoom(code, recovery) {
   lobby(
-    code ? "Joining room" : "Opening room",
-    " <p>Connecting through the HTTPS relay…</p>",
+    recovery ? "Reconnecting" : code ? "Joining room" : "Opening room",
+    "<p>Connecting through the HTTPS relay…</p>",
   );
   const receiver = historyReceiver();
-  let receivedRevision = 0;
-  const session = room(code, {
-    ready(key) {
-      lobby(
-        "Relay ready",
-        '<p>On the other device, open Online 1v1 and enter this code.</p><div id="roomCode">' +
-          key.match(/.{4}/g).join(" ") +
-          "</div>" +
-          btn("copy", "Copy code") +
-          '<p role="status">Waiting for your friend… This room stays open for up to 30 minutes. Keep this tab open and awake.</p>',
-      );
-    },
-    status(message) {
-      if (link === session) toast(message);
-    },
-    connected() {
-      $("#status").textContent = "Relay" + (code ? " · Guest" : " · Host");
-      if (!code) {
-        modal.close();
-        enqueue(restart);
-      } else lobby("Connected", "<p>Waiting for the host…</p>");
-    },
-    error(reason) {
-      queue.finally(() => {
-        if (link !== session) return;
-        if (replay && match?.phase === "end") {
-          disconnect();
-          game = match = null;
-          toast("Room closed. Replay is available locally.");
-          return;
-        }
-        disconnect();
-        menu();
-        popup(
-          "Room closed",
-          "<p>" + reason + "</p>" + btn("online", "Try again", "hot"),
+  let awaitingSnapshot = !!recovery;
+  const resend = () => {
+    if (!session.host && guestMove) void session.send(guestMove);
+  };
+  const session = room(
+    code,
+    {
+      ready(key) {
+        lobby(
+          "Relay ready",
+          '<p>On the other device, open Online 1v1 and enter this code.</p><div id="roomCode">' +
+            key.match(/.{4}/g).join(" ") +
+            "</div>" +
+            btn("copy", "Copy code") +
+            '<p role="status">Waiting for your friend… This room stays open for up to 30 minutes.</p>',
         );
-      });
-    },
-    message(msg) {
-      if (link !== session) return;
-      if (msg.type === "match-history" && !session.host) {
-        const record = receiver.accept(msg);
-        if (record) {
-          histories.add(record);
-          refreshMatchLogButton(record.id);
-        }
-      } else if (msg.type === "state" && !session.host) {
-        if (!Number.isSafeInteger(msg.rev) || msg.rev <= receivedRevision)
-          return;
-        const next = readView(msg.view);
-        receivedRevision = msg.rev;
-        receiver.expect(next, msg.historyParts);
-        next.historyIncoming =
-          next.phase === "end" &&
-          Number.isSafeInteger(msg.historyParts) &&
-          msg.historyParts > 0;
-        enqueue(async () => {
-          if (msg.rev <= revision) return;
-          revision = msg.rev;
-          pending = false;
-          main.removeAttribute("aria-busy");
-          $("#status").textContent = "Relay · Guest";
-          if (replay && next.phase === "end" && next.matchId === match?.matchId)
-            return;
-          stopReplay();
-          modal.close();
-          match = next;
-          if (msg.start) game = null;
-          await resolveTurn();
-        });
-      } else if (msg.type === "move" && session.host) {
-        enqueue(() => {
-          if (
-            msg.rev !== revision ||
-            match.turn !== "two" ||
-            match.phase !== "play"
-          )
-            return publishState(false);
-          if (
-            typeof msg.action !== "string" ||
-            !act(match, match.players[1], msg.action, msg.target)
-          ) {
-            publishState(false);
+      },
+      save(checkpoint) {
+        if (link !== session) return;
+        binding = checkpoint.binding;
+        onlineSave.relay(checkpoint);
+      },
+      clear() {
+        if (link === session) onlineSave.clear();
+      },
+      status(next) {
+        if (link !== session) return;
+        connection = next;
+        showConnection();
+        scheduleRematch();
+      },
+      connected() {
+        if (link !== session) return;
+        if (recovery) {
+          if (session.host)
+            enqueue(() => {
+              render(true);
+              publishState({ sync: true, history: true });
+            });
+        } else if (session.host) enqueue(restart);
+        else lobby("Connected", "<p>Waiting for the host…</p>");
+      },
+      error(reason) {
+        queue.finally(() => {
+          if (link !== session) return;
+          if (replay && match?.phase === "end") {
+            disconnect();
+            game = match = null;
+            toast("Connection lost. Replay is available locally.");
             return;
           }
-          publishState(false);
-          return resolveTurn();
+          menu();
+          popup(
+            "Connection lost",
+            "<p>" + reason + "</p>" + btn("online", "Try again", "hot"),
+          );
         });
-      }
+      },
+      message(msg) {
+        if (link !== session) return;
+        if (msg.type === "sync") {
+          if (session.host) {
+            if (!match?.matchId) return;
+            return enqueue(() => publishState({ sync: true }));
+          }
+          // A refreshed host requests the same state exchange as a refreshed guest.
+          if (!guestSnapshot || awaitingSnapshot) return;
+          resend();
+          return;
+        }
+        if (msg.type === "match-history" && !session.host) {
+          const record = receiver.accept(msg);
+          if (record) {
+            histories.add(record);
+            refreshMatchLogButton(record.id);
+          }
+          return;
+        }
+        if (msg.type === "state" && !session.host) {
+          if (!revisionNumber(msg.rev) || msg.rev < revision) return;
+          const next = readView(msg.view);
+          if (!next.matchId) return;
+          return enqueue(async () => {
+            if (
+              msg.rev < revision ||
+              (msg.rev === revision &&
+                match?.matchId &&
+                match.matchId !== next.matchId)
+            )
+              return;
+            const fresh = msg.rev > revision || match?.matchId !== next.matchId;
+            const snapshot = msg.sync === true || awaitingSnapshot;
+            const wasAwaiting = awaitingSnapshot;
+            revision = msg.rev;
+            awaitingSnapshot = false;
+            const ack = validAck(msg.ack) ? msg.ack : null;
+            if (
+              guestMove &&
+              (ack?.id === guestMove.id ||
+                guestMove.matchId !== next.matchId ||
+                guestMove.rev < revision)
+            ) {
+              if (ack?.id === guestMove.id && !ack.accepted)
+                toast(
+                  "The host could not apply that action. The match is up to date.",
+                );
+              guestMove = null;
+            }
+            pending = !!guestMove;
+            receiver.expect(next, msg.historyParts);
+            next.historyIncoming =
+              next.phase === "end" &&
+              Number.isSafeInteger(msg.historyParts) &&
+              msg.historyParts > 0;
+            if (fresh || snapshot)
+              guestSnapshot = { ...msg.view, item: null, effect: null };
+            if (!fresh && !wasAwaiting) {
+              checkpointRoom();
+              showConnection();
+              return;
+            }
+            if (
+              replay &&
+              next.phase === "end" &&
+              next.matchId === match?.matchId
+            )
+              return;
+            stopReplay();
+            modal.close();
+            match = next;
+            checkpointRoom();
+            if (snapshot) {
+              match.item = match.effect = null;
+              render(true);
+              if (wasAwaiting) {
+                resend();
+                if (
+                  next.historyIncoming &&
+                  !histories.list().some((record) => record.id === next.matchId)
+                )
+                  void session.send({
+                    type: "history-request",
+                    id: next.matchId,
+                  });
+              }
+            } else {
+              if (msg.start) game = null;
+              await resolveTurn();
+            }
+          });
+        }
+        if (
+          msg.type === "history-request" &&
+          session.host &&
+          match?.phase === "end" &&
+          msg.id === match.matchId
+        ) {
+          if (historyFlow) historyFlow.repeat = true;
+          else publishState({ sync: true, history: true });
+          return;
+        }
+        if (msg.type === "move" && session.host) {
+          return enqueue(() => {
+            const result = applyGuestMove(
+              match,
+              revision,
+              remoteAck,
+              msg,
+              (action, target) => act(match, match.players[1], action, target),
+            );
+            if (!result) return;
+            if (result === remoteAck || !result.accepted) {
+              remoteAck = result;
+              return publishState({ sync: true });
+            }
+            remoteAck = result;
+            revision++;
+            publishState({ history: true });
+            return resolveTurn();
+          });
+        }
+      },
     },
-  });
+    recovery,
+  );
   link = session;
+  connection = recovery
+    ? "Reconnecting"
+    : code
+      ? "Connecting"
+      : "Waiting for opponent";
+  showConnection();
 }
 function enqueue(work) {
   const session = link;
@@ -509,38 +733,89 @@ function enqueue(work) {
     .then(() => (link === session ? work() : undefined))
     .catch(() => {
       if (link !== session) return;
-      animating = false;
-      screen.replaceChildren();
-      screen.className = "";
       menu();
-      main.removeAttribute("aria-busy");
-      toast("Room closed. Reload both devices to try again.");
+      popup(
+        "Connection lost",
+        "<p>The relay could not apply a game update.</p>" +
+          btn("online", "Try again", "hot"),
+      );
     });
+  return queue;
 }
-function publishState(start) {
+
+function publishState({ start = false, sync = false, history = false } = {}) {
+  if (!link?.host || !match?.matchId) return;
+  checkpointRoom();
+  const session = link;
+  if (historyCache?.id !== match.matchId)
+    historyCache =
+      match.phase === "end"
+        ? { id: match.matchId, packets: historyPackets(match.history) }
+        : null;
+  const packets = historyCache?.packets ?? [];
   const view = guestView(match);
-  const packets =
-    match.phase === "end" && match.sentHistory !== match.matchId
-      ? historyPackets(match.history)
-      : [];
-  link.send({
+  if (sync) view.item = view.effect = null;
+  const delivery = session.send({
     type: "state",
-    rev: ++revision,
+    rev: revision,
     start,
+    sync,
     view,
+    ack: remoteAck,
     historyParts: packets.length,
   });
-  if (packets.length) {
-    match.sentHistory = match.matchId;
-    for (const packet of packets) link.send(packet);
-  }
+  if (!history || !packets.length || historyFlow?.id === match.matchId) return;
+  const flow = (historyFlow = { id: match.matchId });
+  showConnection();
+  void (async () => {
+    if (await delivery)
+      for (const packet of packets) {
+        if (
+          link !== session ||
+          historyFlow !== flow ||
+          !(await session.send(packet))
+        )
+          break;
+      }
+    if (historyFlow === flow) {
+      historyFlow = null;
+      if (flow.repeat && link === session && match?.matchId === flow.id)
+        publishState({ sync: true, history: true });
+      showConnection();
+      scheduleRematch();
+    }
+  })();
 }
+
+function restoreOnlineOrMenu() {
+  const expired = onlineSave.expired();
+  if (resumeRoom()) return;
+  menu();
+  if (expired) toast("The saved room expired. Start a new room.");
+}
+
 window.addEventListener("pagehide", () => {
   replay?.pause();
-  if (link) disconnect();
+  link?.suspend();
 });
-window.addEventListener("pageshow", (e) => {
-  if (e.persisted && (match?.online || $(".lobby"))) menu();
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted || !link) return;
+  link = null;
+  queue = Promise.resolve();
+  historyFlow = rematchId = null;
+  rematchScheduled = false;
+  itemController?.abort();
+  roundController?.abort();
+  animating = false;
+  main.inert = false;
+  screen.replaceChildren();
+  screen.className = "";
+  restoreOnlineOrMenu();
+});
+window.addEventListener("online", () => link?.wake());
+window.addEventListener("offline", () => link?.wake(true));
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) link?.wake(navigator.onLine === false);
 });
 
 function menu() {
@@ -1283,7 +1558,11 @@ function restart() {
   rerollOpponent(match);
   start(match, { initial: missionById.get(match.campaign?.mission)?.initial });
   beginHistory(match);
-  if (link?.host) publishState(true);
+  if (link?.host) {
+    revision++;
+    remoteAck = null;
+    publishState({ start: true });
+  }
   match.covered = match.shared;
   game = null;
   return showRoundOrRender();
@@ -1403,6 +1682,7 @@ function render(routed = false, holdBot = false) {
   game = g;
   const restore = main.contains(document.activeElement);
   draw(g);
+  showConnection();
   const heading = main.querySelector("h2");
   if (heading) {
     heading.tabIndex = -1;
@@ -1423,22 +1703,31 @@ function scheduleBot(r) {
 }
 function play(value, target) {
   if (link) {
-    if (!game || pending || game.turn !== game.you || game.phase !== "play")
+    if (!connected() || !game || pending || game.turn !== game.you || game.phase !== "play")
       return;
     if (!link.host) {
       pending = true;
       main.setAttribute("aria-busy", "true");
-      $("#status").textContent = "Waiting for host…";
-      link.send({ type: "move", rev: revision, action: value, target });
+      guestMove = moveCommand(game.matchId, revision, value, target ?? "one");
+      checkpointRoom();
+      showConnection();
+      void link.send(guestMove);
       return;
     }
     pending = true;
+    showConnection();
     enqueue(async () => {
-      if (act(match, match.players[0], value, target)) {
-        publishState(false);
-        await resolveTurn();
-      } else toast("Choose another action.");
-      pending = false;
+      try {
+        if (!connected()) return;
+        if (act(match, match.players[0], value, target)) {
+          revision++;
+          publishState({ history: true });
+          await resolveTurn();
+        } else toast("Choose another action.");
+      } finally {
+        pending = false;
+        showConnection();
+      }
     });
     return;
   }
@@ -1585,6 +1874,7 @@ function draw(g) {
         btn("leave", "Leave") +
         "</div>") +
     "</div>" +
+    (link ? '<p class="connection-notice" role="status" hidden></p>' : "") +
     (end && !g.shared && !mission
       ? '<p class="result-winner">' + g.winner + " kept their grid online.</p>"
       : "") +
@@ -1741,8 +2031,15 @@ document.onclick = async (e) => {
     }
     return;
   }
-  if (op === "reset" && (!link || link.host))
-    return link?.host ? enqueue(restart) : restart();
+  if (op === "reset") {
+    if (!link) return restart();
+    if (link.host && match?.phase === "end") {
+      rematchId = match.matchId;
+      showConnection();
+      scheduleRematch();
+    }
+    return;
+  }
   if (op === "reveal") {
     match.covered = false;
     return render();
@@ -1829,7 +2126,7 @@ document.onclick = async (e) => {
               "</p>",
           )
           .join("") +
-        "<p>In Singleplayer, Easy considers likely outcomes and uses one item at most. Medium plans simple combinations with up to two items. Hard looks further ahead and uses the full match item limit. Pass & Play uses one device. For Online 1v1, host a room and share the code with a friend. Keep both tabs open. Reloading ends the match.</p>",
+        "<p>In Singleplayer, Easy considers likely outcomes and uses one item at most. Medium plans simple combinations with up to two items. Hard looks further ahead and uses the full match item limit. Pass & Play uses one device. For Online 1v1, host a room and share the code with a friend. Keep both tabs available. A paired room can recover in the same tab after an interruption.</p>",
     );
 
   if (op === "pick")
@@ -1847,7 +2144,7 @@ document.onclick = async (e) => {
   }
   if (op === "play") play(id);
 };
-menu();
+restoreOnlineOrMenu();
 for (const name of Object.keys(help)) new Image().src = icon(name);
 let hold;
 function cancelHold() {

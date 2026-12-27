@@ -1772,3 +1772,11 @@ dialog:has(.completed-log) {
   .campaign-panel .hud-header { align-items:flex-start; }
   .campaign-panel .hud-header button { flex:0 0 auto; }
 }
+
+.connection-notice {
+  padding: 0.65rem 0.8rem;
+  border-left: 2px solid #b38b51;
+  background: #1b2022;
+  color: #dec295;
+  font-size: 0.875rem;
+}

@@ -53,7 +53,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { start, act, bot, surgeCount, drawItem } from "./game.js";
 import { guestView, readView, validCode } from "./online.js";
-import { relayRoom } from "./relay.js";
+import "./online-test.mjs";
 import { pulseDistance, pulseFrame } from "./pulse.js";
 import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js";
 
@@ -153,102 +153,6 @@ test("each computer level routes within its item budget", () => {
     assert.ok(r.effect);
   }
 });
-test(
-  "relay retries a failed read, exchanges moves and closes",
-  { timeout: 6000 },
-  async (t) => {
-    const pipes = new Map(),
-      status = [];
-    let fail = true;
-    t.mock.method(
-      globalThis,
-      "fetch",
-      async (url, { method, signal, body }) => {
-        if (!method && fail) {
-          fail = false;
-          throw Error("offline");
-        }
-        if (!pipes.has(url)) pipes.set(url, Promise.withResolvers());
-        const pipe = pipes.get(url);
-        if (method === "POST") {
-          pipe.resolve(new Response(body));
-          return new Response("ok");
-        }
-        signal.addEventListener("abort", () => pipe.reject(Error("closed")), {
-          once: true,
-        });
-        return pipe.promise;
-      },
-    );
-    const done = Promise.withResolvers();
-    const error = (reason) => done.reject(Error(reason));
-    const code = "ABCD2345EFGH";
-    const host = relayRoom(code, true, {
-      ready() {},
-      status: (s) => status.push(s),
-      error,
-      connected() {
-        host.send({ type: "state", rev: 1 });
-      },
-      message: (m) => done.resolve(m),
-    });
-    const left = Promise.withResolvers();
-    const guest = relayRoom(code, false, {
-      status: (s) => status.push(s),
-      error(reason) {
-        error(reason);
-        left.resolve(reason);
-      },
-      connected() {},
-      message: (m) => guest.send({ type: "move", rev: m.rev }),
-    });
-    t.after(() => {
-      host.close();
-      guest.close();
-    });
-    assert.deepEqual(await done.promise, { type: "move", rev: 1 });
-    assert.equal(status.length, 2);
-    host.close();
-    assert.match(await left.promise, /left the room/);
-  },
-);
-
-test(
-  "stalled relay write aborts the room without replaying the handshake",
-  { timeout: 3000 },
-  async (t) => {
-    const realTimeout = globalThis.setTimeout;
-    let expire,
-      listening = false,
-      writes = 0;
-    t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => {
-      if (listening && ms === 30000) {
-        expire = fn;
-        return;
-      }
-      return realTimeout(fn, ms, ...args);
-    });
-    const done = Promise.withResolvers();
-    t.mock.method(globalThis, "fetch", async (url, { method, signal }) => {
-      if (!method) listening = true;
-      if (method === "POST") {
-        writes++;
-        queueMicrotask(expire);
-      }
-      return new Promise((_, reject) =>
-        signal.addEventListener("abort", () => reject(Error("closed")), {
-          once: true,
-        }),
-      );
-    });
-    const guest = relayRoom("ABCD2345EFGH", false, { error: done.resolve });
-    t.after(() => guest.close());
-    assert.match(await done.promise, /stopped responding/);
-    assert.equal(writes, 1);
-    assert.equal(guest.send({ type: "move" }), false);
-  },
-);
-
 test("Jammer pairs either way with exactly one support item, even on unlimited turns", () => {
   for (const support of [
     "Shield",
@@ -560,33 +464,6 @@ test("weighted refills preserve the battery roll and inventory constraints", () 
 });
 
 
-test("host waiting room expires after thirty minutes, not five", { timeout: 3000 }, async (t) => {
-  const realTimeout = globalThis.setTimeout;
-  let expire;
-  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => {
-    if (ms === 30 * 60 * 1000) {
-      expire = fn;
-      return realTimeout(() => {}, ms);
-    }
-    return realTimeout(fn, ms, ...args);
-  });
-  t.mock.method(globalThis, "fetch", async (url, { signal }) =>
-    new Promise((_, reject) =>
-      signal.addEventListener("abort", () => reject(Error("closed")), { once: true }),
-    ),
-  );
-  const ready = Promise.withResolvers(), ended = Promise.withResolvers();
-  const host = relayRoom("ABCD2345EFGH", true, {
-    ready: ready.resolve,
-    error: ended.resolve,
-  });
-  t.after(() => host.close());
-  await ready.promise;
-  assert.equal(typeof expire, "function");
-  expire();
-  assert.match(await ended.promise, /30 minutes/);
-  assert.equal(host.send({ type: "ping" }), false);
-});
 
 test("completed timeline records rounds, repeated control, shields, item power and combinations", () => {
   const r = match([], [true, true, false, true]);

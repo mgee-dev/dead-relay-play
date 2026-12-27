@@ -1,6 +1,6 @@
 import { parseClues, queueCapacity } from "./intel.js?v=item-engine";
 import { environmentId, validEnvironment } from "./environments.js?v=env1";
-import { relayRoom } from "./relay.js?v=item-engine";
+import { relayRoom } from "./relay.js?v=online2";
 import { historyItems as items } from "./match-history.js?v=item-engine";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -153,7 +153,7 @@ export function readView(v) {
   };
 }
 
-export function room(code, callbacks) {
+export function room(code, callbacks, resume) {
   if (code && !validCode(code)) throw Error("Invalid relay code");
-  return relayRoom(code || token(12), !code, callbacks);
+  return relayRoom(resume ? null : code || token(12), resume?.host ?? !code, callbacks, { resume });
 }
