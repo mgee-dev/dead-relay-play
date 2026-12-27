@@ -1,6 +1,7 @@
+import { missionById } from "./campaign-data.js?v=campaign1";
 import { validEnvironment } from "./environments.js?v=env1";
 import { opponentId, validOpponent } from "./opponents.js?v=robots1";
-// Detailed history is separate from the lifetime totals and never records hands or scan results.
+// Detailed history excludes live hands and scans. Campaign starting kits are public in the briefing.
 export const historyKey = "dead-relay.matches.v1";
 export const historyLimit = 50;
 const storageBudget = 1_000_000; // UTF-16 code units, approximately 2 MiB in localStorage.
@@ -47,6 +48,14 @@ export function beginHistory(r, now = Date.now()) {
   r.history = {
     id: r.matchId,
     mode,
+    ...(r.campaign
+      ? {
+          campaign: {
+            ...r.campaign,
+            startingKits: r.players.map((player) => [...player.hand]),
+          },
+        }
+      : {}),
     ...(validEnvironment(r.environment) ? { environment: r.environment } : {}),
     perspective: mode === "shared" ? null : 0,
     difficulty: mode === "solo" ? r.difficulty : null,
@@ -124,7 +133,33 @@ export function captureAction(r, actor, action, target, apply, now = Date.now) {
 
 // Decode both persisted and online records before any display or statistics use.
 export function validHistory(record) {
-  if (record?.environment !== undefined && !validEnvironment(record.environment)) return false;
+  if (record?.campaign !== undefined) {
+    const mission = missionById.get(record.campaign?.mission);
+    if (
+      record.mode !== "solo" ||
+      !mission ||
+      record.campaign.chapter !== mission.chapter
+    )
+      return false;
+    const kits = record.campaign.startingKits;
+    if (
+      kits !== undefined &&
+      (!Array.isArray(kits) ||
+        kits.length !== 2 ||
+        kits.some(
+          (hand) =>
+            !Array.isArray(hand) ||
+            hand.length > 4 ||
+            !hand.every((item) => historyItems.includes(item)),
+        ))
+    )
+      return false;
+  }
+  if (
+    record?.environment !== undefined &&
+    !validEnvironment(record.environment)
+  )
+    return false;
   if (
     record?.opponent !== undefined &&
     (record.mode !== "solo" || !validOpponent(record.opponent))
@@ -314,6 +349,7 @@ export function analyzeHistory(record) {
 }
 
 export function detailedStats(records) {
+  records = records.filter((record) => !record.campaign);
   const ordered = [...records].sort((a, b) => a.endedAt - b.endedAt);
   const rows = ordered.filter((r) => r.perspective !== null);
   let wins = 0,
@@ -377,7 +413,7 @@ export function filterHistory(
   return records
     .filter(
       (r) =>
-        (!mode || r.mode === mode) &&
+        (!mode || (r.campaign ? "campaign" : r.mode) === mode) &&
         (!difficulty || r.difficulty === difficulty) &&
         (!opponent ||
           (r.mode === "solo" && opponentId(r.opponent) === opponent)) &&

@@ -1,3 +1,5 @@
+import { chapters, missions } from "./campaign-data.js";
+import { campaignKey, campaignStore, campaignSummary, unlocked, evaluateMission } from "./campaign-progress.js";
 import { createEnvironment } from "./chambers.js";
 import { environments, environmentId, selectEnvironment, rerollEnvironment } from "./environments.js";
 import { loadPresets as loadEnvironmentPresets, savePresets as saveEnvironmentPresets } from "./presets.js";
@@ -37,6 +39,7 @@ import {
   filterEvents,
   filterHistory,
   historyKey,
+  historyItems,
   historyLimit,
   historyPackets,
   historyReceiver,
@@ -1956,4 +1959,98 @@ test("orbital shutters stay attached and restore their parked transforms when th
   assert.deepEqual(state(), parked);
   orbital.dispose();
   assert.equal(scene.children.length, 0);
+});
+
+test("all 20 campaign missions use valid independent starting conditions and finish in seeded play", () => {
+  assert.equal(chapters.length, 5);
+  assert.equal(missions.length, 20);
+  assert.equal(new Set(missions.map(mission=>mission.id)).size,20);
+  const player={opponent:"echo",difficulty:"Hard",engine:"2.0"};
+  for(const mission of missions){
+    assert.equal(mission.objectives.length,2);
+    assert.ok(mission.initial.power.every(power=>power>0&&power<=mission.config.max));
+    assert.ok(mission.initial.hands.every(hand=>hand.length<=4 && hand.every(name=>historyItems.includes(name))));
+    const r={...mission.config,players:[{id:"one",name:"Host"},{id:"two",name:"Guest"}]};
+    start(r,{random:()=>0,recentOpenings:{},initial:mission.initial,matchId:"1".repeat(32)});
+    assert.deepEqual(r.players.map(p=>p.hp),mission.initial.power);
+    assert.deepEqual(r.players.map(p=>p.hand),mission.initial.hands);
+    assert.equal(r.pulses.length,mission.config.roundSize);
+    const result=simulateMatch([player,{opponent:mission.opponent,difficulty:mission.difficulty,engine:"2.0"}],mission.config,11886,false,{initial:mission.initial});
+    assert.notEqual(result.winner,null,mission.id);
+    assert.deepEqual(result.invalid,[0,0],mission.id);
+    assert.ok(validHistory(result.history),mission.id);
+  }
+  const r=match();
+  start(r,{random:()=>0,recentOpenings:{},matchId:"2".repeat(32)});
+  assert.deepEqual(r.players.map(p=>[p.hp,p.hand.length]),[[6,2],[6,2]]);
+});
+
+test("campaign progression survives reload, validates import and preserves best ratings on retries", () => {
+  const storage=historyStorage(), store=campaignStore(storage);
+  const failed={stars:0,power:0,rounds:2,routes:3,met:[true,true]};
+  const best={stars:3,power:3,rounds:2,routes:3,met:[true,true]};
+  assert.equal(store.attempt(missions[1].id),false);
+  assert.equal(store.attempt(missions[0].id),true);
+  store.finish(missions[0].id,failed);
+  assert.equal(unlocked(store.progress,missions[1].id),false);
+  for(const mission of missions){
+    assert.equal(store.attempt(mission.id),true);
+    store.finish(mission.id,{...best,power:Math.min(best.power,mission.config.max)});
+  }
+  store.attempt(missions[0].id);
+  store.finish(missions[0].id,{...best,stars:1,power:4});
+  assert.equal(store.progress.results[missions[0].id].attempts,3);
+  assert.equal(store.progress.results[missions[0].id].best.stars,3);
+  const finished=JSON.parse(JSON.stringify(store.progress));
+  assert.deepEqual(campaignStore(storage).progress,finished);
+  assert.equal(campaignSummary(finished).stars,60);
+  assert.equal(campaignSummary(finished).records.length,5);
+  store.reset();
+  assert.equal(campaignSummary(store.progress).completed,0);
+  assert.equal(store.import({...finished,results:{[missions[5].id]:finished.results[missions[5].id]}}),false);
+  assert.equal(store.import({...finished,version:12}),false);
+  assert.equal(store.import(finished),true);
+  assert.deepEqual(store.progress,finished);
+  storage.setItem(campaignKey,"{corrupt");
+  assert.equal(campaignSummary(campaignStore(storage).progress).completed,0);
+  const blocked=campaignStore({getItem(){throw Error("blocked");},setItem(){throw Error("full");}});
+  blocked.attempt(missions[0].id);
+  assert.equal(blocked.progress.results[missions[0].id].attempts,1);
+  assert.match(blocked.status,/this tab/);
+});
+
+test("campaign stars only reward completed objectives and leave ordinary statistics alone", () => {
+  const mission=missions.find(entry=>entry.id==="interlock");
+  const events=[
+    {kind:"item",item:"Shield",actor:0,turn:1,round:1,power:[5,5]},
+    {kind:"item",item:"Jammer",actor:0,turn:1,round:1,power:[5,5]},
+    {kind:"pulse",actor:0,target:1,turn:1,round:1,power:[5,4]},
+    {kind:"pulse",actor:0,target:1,turn:2,round:1,power:[5,3]},
+    {kind:"end",actor:0,turn:4,round:2,power:[3,0]},
+  ];
+  assert.equal(evaluateMission(mission,{winner:0,events}).stars,3);
+  assert.equal(evaluateMission(mission,{winner:0,events:events.slice(1)}).stars,2);
+  assert.equal(evaluateMission(mission,{winner:0,events:events.slice(3)}).stars,1);
+  assert.equal(evaluateMission(mission,{winner:1,events}).stars,0);
+  const r=match([], [false,true]);
+  r.difficulty=mission.difficulty;
+  r.opponent=mission.opponent;
+  r.environment=mission.environment;
+  r.campaign={chapter:mission.chapter,mission:mission.id};
+  r.players[1].hp=1;
+  beginHistory(r,1);
+  act(r,r.players[0],"Route","two");
+  const record=r.history;
+  assert.ok(validHistory(record));
+  assert.deepEqual(buildReplay(record).frames[0].power,[6,1]);
+  assert.equal(record.opponent,"bastion");
+  assert.equal(record.environment,"reactor");
+  assert.deepEqual(record.campaign.startingKits,[r.players[0].hand,r.players[1].hand]);
+  assert.equal(validHistory({...record,campaign:{...record.campaign,startingKits:[["Invalid"],[]]}}),false);
+  assert.equal(validHistory({...record,campaign:{...record.campaign,chapter:"invalid"}}),false);
+  assert.equal(filterHistory([record],{mode:"campaign"}).length,1);
+  assert.equal(filterHistory([record],{mode:"solo"}).length,0);
+  assert.equal(detailedStats([record]).count,0);
+  const lifetime=emptyLifetime();
+  assert.equal(recordLifetime(lifetime,r,"one"),lifetime);
 });

@@ -1,5 +1,5 @@
 import { opponents, opponentId } from "./opponents.js?v=robots1";
-import { tools } from "./game.js?v=ai2";
+import { tools } from "./game.js?v=campaign1";
 
 export const lifetimeKey = "dead-relay.lifetime.v1";
 const items = [...tools, "Unstable Battery"];
@@ -80,6 +80,7 @@ export function saveLifetime(storage, data) {
 
 // Return the original object for incomplete or previously counted matches.
 export function recordLifetime(data, match, seat) {
+  if (match?.campaign) return data;
   if (
     match?.phase !== "end" ||
     !validId(match.matchId) ||

@@ -1,6 +1,6 @@
 import { start, act } from "../game.js";
 import { allowsItem } from "../rules.js";
-import { historyItems } from "../match-history.js";
+import { beginHistory, historyItems } from "../match-history.js";
 import { opponents } from "../opponents.js";
 import { decide, observe } from "./evaluate.js";
 import { difficulties } from "./difficulty.js";
@@ -78,7 +78,13 @@ function rng(seed) {
 const blankItems = () =>
   Object.fromEntries(historyItems.map((name) => [name, 0]));
 
-export function simulateMatch(competitors, settings, seed, swapped = false) {
+export function simulateMatch(
+  competitors,
+  settings,
+  seed,
+  swapped = false,
+  scenario,
+) {
   const seat = swapped ? [1, 0] : [0, 1];
   const random = rng(seed);
   const decisionRandom = [rng(seed ^ 0x237dc96b), rng(seed ^ 0x14a6c795)];
@@ -91,7 +97,16 @@ export function simulateMatch(competitors, settings, seed, swapped = false) {
       { id: "two", name: "B" },
     ],
   };
-  start(match, { random, recentOpenings: {}, matchId: "0".repeat(32) });
+  start(match, {
+    random,
+    recentOpenings: {},
+    matchId: "0".repeat(32),
+    initial: scenario?.initial,
+  });
+  if (scenario) {
+    Object.assign(match, competitors[seat[1]]);
+    beginHistory(match, 0);
+  }
   const first = seat[Number(match.turn === "two")];
   const items = [blankItems(), blankItems()];
   const times = [[], []];
@@ -135,7 +150,11 @@ export function simulateMatch(competitors, settings, seed, swapped = false) {
         },
       );
     } else {
-      action = decide(observe(match, actor), decisionRandom[variant]);
+      const view = observe(match, actor);
+      action =
+        scenario?.select && index === 0
+          ? scenario.select(view, decisionRandom[variant], match.history.events)
+          : decide(view, decisionRandom[variant]);
     }
     times[variant].push(performance.now() - began);
     if (
@@ -166,6 +185,7 @@ export function simulateMatch(competitors, settings, seed, swapped = false) {
     times,
     invalid,
     rejectedProbes,
+    ...(scenario ? { history: match.history } : {}),
   };
 }
 
