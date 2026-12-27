@@ -1,3 +1,5 @@
+import { createEnvironment, chamberLighting } from "./chambers.js?v=env1";
+import { environmentId, originalEnvironment } from "./environments.js?v=env1";
 import { createRoundScene } from "./round-scene.js?v=rounds1";
 import { tableSlot } from "./round-cues.js?v=rounds1";
 import { createItemScene } from "./item-scene.js?v=items2-reset";
@@ -15,7 +17,6 @@ import {
 import { opponentId } from "./opponents.js?v=robots1";
 import * as T from "./three/three.module.min.js";
 import {
-  buildChamber,
   deckTexture,
   labelTexture,
   softLightTexture,
@@ -213,8 +214,10 @@ export function create(options) {
   }
   s.background = new T.Color(0x10191f);
   s.fog = new T.FogExp2(0x25323a, 0.038);
-  const fine = buildChamber(s, surfaces);
-  batchParts(fine, () => true);
+  let location = originalEnvironment,
+    lighting = chamberLighting[location];
+  let environment = createEnvironment(s, location, surfaces);
+  canvas.dataset.environment = location;
   const deck = new T.Group();
   s.add(deck);
   const b = (...a) => mesh(deck, ...a);
@@ -590,7 +593,7 @@ export function create(options) {
     core.position.y = 0.78 + 0.045 * breath;
     robot.pose(t, still, low, round);
     rim.intensity = (low ? 16 : 25 + breath * 1.8) * (round?.chamber ?? 1);
-    fine.visible = quality === "Ultra";
+    environment.pose(still ? 0 : t, quality ?? "High", round);
     pool.visible = quality !== "Low";
     if (!pulsePhase) {
       lamp.color.copy(idleCore).lerp(items.relayTint, items.relayStrength);
@@ -694,6 +697,7 @@ export function create(options) {
       rounds.draw(null);
       robot.dispose();
       key.shadow.dispose();
+      environment.dispose();
       disposeGraphics(s);
       surfaces.dispose();
       if (!r.getContext().isContextLost()) r.forceContextLoss();
@@ -733,6 +737,21 @@ export function create(options) {
       }
     },
     update(o, g) {
+      const next = environmentId(g?.environment);
+      if (next !== location) {
+        environment.dispose();
+        location = next;
+        lighting = chamberLighting[location];
+        environment = createEnvironment(s, location, surfaces);
+        s.fog.color.setHex(lighting.fog);
+        s.fog.density = lighting.density;
+        key.color.setHex(lighting.key);
+        rim.color.setHex(lighting.rim);
+        edge.color.setHex(lighting.edge);
+        table.material.color.setHex(lighting.deck);
+        for (const sprite of haze) sprite.material.color.setHex(lighting.mist);
+        canvas.dataset.environment = location;
+      }
       dirty = true;
       shadowDirty = true;
       items.update(g);

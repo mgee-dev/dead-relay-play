@@ -1,3 +1,5 @@
+import { environments, environmentId, selectEnvironment, rerollEnvironment } from "./environments.js";
+import { loadPresets as loadEnvironmentPresets, savePresets as saveEnvironmentPresets } from "./presets.js";
 import { roundCue, roundFrame, replayRound } from "./round-cues.js";
 import { createRoundScene } from "./round-scene.js";
 import { Group, PointLight } from "./three/three.module.min.js";
@@ -1800,4 +1802,91 @@ test("round scene reuses and restores presentation meshes across 120 transitions
     assert.deepEqual(inspect(), rest);
   }
   assert.deepEqual(part.position.toArray(), [3, 2, 1]);
+});
+
+test("Random Environment selects all five chambers evenly, can repeat, and leaves explicit choices fixed", () => {
+  const ids = Object.keys(environments);
+  const counts = Object.fromEntries(ids.map((id) => [id, 0]));
+  const randomMatch = { environmentChoice: "random" };
+  for (let i = 0; i < 100; i++) {
+    const id = rerollEnvironment(randomMatch, (n) => {
+      assert.equal(n, 5);
+      return i % n;
+    });
+    counts[id]++;
+  }
+  assert.deepEqual(Object.values(counts), [20, 20, 20, 20, 20]);
+  for (const n of [2, 2, 4, 0])
+    assert.equal(
+      rerollEnvironment(randomMatch, () => n),
+      ids[n],
+    );
+  assert.equal(
+    rerollEnvironment({}, () => 1),
+    ids[1],
+  );
+  for (const id of ids) {
+    const fixed = { environmentChoice: id };
+    assert.equal(
+      rerollEnvironment(fixed, () =>
+        assert.fail("Fixed environment consumed a random draw"),
+      ),
+      id,
+    );
+    assert.equal(selectEnvironment(id), id);
+  }
+});
+
+test("environment presets persist without changing older presets", () => {
+  const settings = {
+    health: "6",
+    initial: "2",
+    refill: "auto",
+    size: "auto",
+    limit: "3",
+    starter: "one",
+    distribution: "balanced",
+  };
+  const older = { name: "Earlier", settings };
+  assert.deepEqual(cleanPreset(older), older);
+  const store = historyStorage();
+  for (const environment of ["random", ...Object.keys(environments)]) {
+    const preset = {
+      name: "New preset",
+      settings: { ...settings, environment },
+    };
+    assert.equal(saveEnvironmentPresets(store, [older, preset]), true);
+    assert.deepEqual(loadEnvironmentPresets(store), [older, preset]);
+  }
+  assert.equal(
+    cleanPreset({
+      ...older,
+      settings: { ...settings, environment: "missing" },
+    }),
+    null,
+  );
+});
+
+test("the relay and history keep the resolved environment and default omitted data to DR / 07", () => {
+  const r = match([], [false, true]);
+  r.players[1].hp = 1;
+  r.difficulty = "Medium";
+  for (const environment of Object.keys(environments)) {
+    r.environment = environment;
+    assert.equal(readView(guestView(r)).environment, environment);
+  }
+  const { environment, ...legacyView } = guestView(r);
+  assert.equal(readView(legacyView).environment, "dr07");
+  assert.throws(
+    () => readView({ ...legacyView, environment: "random" }),
+    /Invalid game message/,
+  );
+  beginHistory(r, 1);
+  assert.ok(play(r, "Route"));
+  assert.equal(r.history.environment, environment);
+  assert.ok(validHistory(JSON.parse(JSON.stringify(r.history))));
+  const { environment: old, ...legacy } = r.history;
+  assert.equal(environmentId(legacy.environment), "dr07");
+  assert.ok(validHistory(legacy));
+  assert.equal(validHistory({ ...r.history, environment: "unknown" }), false);
 });

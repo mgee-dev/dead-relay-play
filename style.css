@@ -1669,3 +1669,26 @@ dialog:has(.completed-log) {
 .round-banner button:focus-visible {
   outline-offset: 3px;
 }
+
+#environment-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block: 8px;
+  min-height: 30px;
+  color: #b7c8c3;
+}
+#environment-preview img {
+  width: 120px;
+  height: 64px;
+  flex: 0 0 120px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
+#environment-preview img[hidden] {
+  display: none;
+}
+#environment-preview small {
+  font: 500 12px/1.4 var(--mono);
+  text-transform: none;
+}

@@ -1,3 +1,4 @@
+import { validEnvironment } from "./environments.js?v=env1";
 import { opponentId, validOpponent } from "./opponents.js?v=robots1";
 // Detailed history is separate from the lifetime totals and never records hands or scan results.
 export const historyKey = "dead-relay.matches.v1";
@@ -46,6 +47,7 @@ export function beginHistory(r, now = Date.now()) {
   r.history = {
     id: r.matchId,
     mode,
+    ...(validEnvironment(r.environment) ? { environment: r.environment } : {}),
     perspective: mode === "shared" ? null : 0,
     difficulty: mode === "solo" ? r.difficulty : null,
     ...(mode === "solo" ? { opponent: opponentId(r.opponent) } : {}),
@@ -122,6 +124,7 @@ export function captureAction(r, actor, action, target, apply, now = Date.now) {
 
 // Decode both persisted and online records before any display or statistics use.
 export function validHistory(record) {
+  if (record?.environment !== undefined && !validEnvironment(record.environment)) return false;
   if (
     record?.opponent !== undefined &&
     (record.mode !== "solo" || !validOpponent(record.opponent))

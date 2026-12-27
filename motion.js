@@ -1,3 +1,4 @@
+import { environmentId, originalEnvironment } from "./environments.js?v=env1";
 import { backdropSlot } from "./round-cues.js?v=rounds1";
 import { remainingItems } from "./item-cues.js?v=items2";
 import { opponents, opponentId } from "./opponents.js?v=robots1";
@@ -5,13 +6,12 @@ export function createMotion() {
   const root = document.querySelector("#scene");
   const canvas = document.createElement("canvas"),
     ctx = canvas.getContext("2d");
-  const crop = [110, 43, 340, 255],
-    columns = 5,
-    frames = 15;
+  const crop = [110, 43, 340, 255];
   let sheet,
     idle,
     chosen,
     readyId = "echo",
+    readyEnvironment = originalEnvironment,
     reduced = false,
     slow = false,
     loaded = false;
@@ -34,10 +34,12 @@ export function createMotion() {
       reduced ||
       !loaded ||
       !idle?.naturalWidth ||
-      chosen !== readyId
+      chosen !== readyEnvironment + ":" + readyId
     )
       return;
     const [x, y, w, h] = crop;
+    const columns = readyEnvironment === originalEnvironment ? 5 : 4;
+    const frames = columns * 3;
     const t = performance.now(),
       offset = t < reactionUntil ? reactionOffset : 0;
     const i =
@@ -80,30 +82,50 @@ export function createMotion() {
     if (loaded && sheet?.complete && sheet.naturalWidth)
       ctx.drawImage(sheet, 0, 0);
   }
-  function frameAsset(id, suffix) {
+  function frameAsset(environment, id, suffix) {
+    if (environment !== originalEnvironment)
+      return new URL(
+        "./assets/environments/" +
+          environment +
+          "/" +
+          id +
+          suffix +
+          ".webp?v=env1",
+        import.meta.url,
+      ).href;
     const file =
       id === "echo" ? (suffix ? "idle" : "hub") : "opponents/" + id + suffix;
     return new URL("./assets/" + file + ".webp?v=graphics2", import.meta.url)
       .href;
   }
   function loadIdle() {
-    if (reduced || !loaded || chosen !== readyId || idle) return;
+    if (
+      reduced ||
+      !loaded ||
+      chosen !== readyEnvironment + ":" + readyId ||
+      idle
+    )
+      return;
     idle = new Image();
-    idle.src = frameAsset(readyId, "-idle");
+    idle.src = frameAsset(readyEnvironment, readyId, "-idle");
   }
-  function loadOpponent(id) {
-    if (chosen === id) return;
-    chosen = id;
+  function loadOpponent(environment, id) {
+    const key = environment + ":" + id;
+    if (chosen === key) return;
+    chosen = key;
+    delete canvas.dataset.rendered;
     reactionUntil = 0;
     loaded = false;
     idle = null;
     const image = new Image();
     image.onload = () => {
-      if (chosen !== id || sheet !== image) return;
+      if (chosen !== key || sheet !== image) return;
       canvas.width = image.naturalWidth;
       canvas.height = image.naturalHeight;
       loaded = true;
       readyId = id;
+      readyEnvironment = environment;
+      canvas.dataset.environment = environment;
       root.classList.remove("fallback");
       paint();
       syncProps();
@@ -115,7 +137,7 @@ export function createMotion() {
       if (sheet === image) root.classList.add("fallback");
     };
     sheet = image;
-    image.src = frameAsset(id, "");
+    image.src = frameAsset(environment, id, "");
   }
   return {
     react,
@@ -132,7 +154,7 @@ export function createMotion() {
         ?.remove();
     },
     pulsePath(near) {
-      if (!loaded) return;
+      if (canvas.width <= 300) return;
       const rect = canvas.getBoundingClientRect();
       // The bitmap may be letterboxed inside the canvas on narrow screens.
       const height = Math.min(
@@ -153,7 +175,7 @@ export function createMotion() {
       reduced = o["Reduced motion"];
       slow = o["Low performance"];
       if (changed || loop === undefined) schedule();
-      loadOpponent(opponentId(g?.opponent));
+      loadOpponent(environmentId(g?.environment), opponentId(g?.opponent));
       if (reduced) paint();
       else loadIdle();
       if (g?.opponent && !g.replay) {
