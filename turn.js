@@ -68,7 +68,7 @@ export const itemRarity = Object.freeze({
   Spectrum: "Uncommon",
   Equilibrium: "Rare",
   Delay: "Rare",
-  Generator: "Very rare",
+  Generator: "Epic",
 });
 
 export function turnPanel(g, me, turn, btn) {

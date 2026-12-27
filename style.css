@@ -555,7 +555,7 @@ main {
 .gear .rare {
   border-color: #957042;
 }
-.gear .very-rare {
+.gear .epic {
   border-color: #b68a54;
 }
 .item-rarity {
@@ -568,7 +568,7 @@ main {
 .rare .item-rarity {
   color: var(--amber);
 }
-.very-rare .item-rarity {
+.epic .item-rarity {
   color: #efc078;
 }
 .gear button:disabled {
