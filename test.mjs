@@ -1,3 +1,4 @@
+import { buildReplay, replayController, replaySeats } from "./replay.js";
 import {
   analyzeHistory,
   beginHistory,
@@ -872,4 +873,178 @@ test("the byte budget evicts an older large record without truncating newer even
   assert.deepEqual(store.list().map(row => row.id), [newer.id]);
   assert.equal(store.list()[0].events.length, newer.events.length);
   assert.ok(disk.getItem(historyKey).length <= 1_000_000);
+});
+
+test("replay reconstructs shield, items, combinations, power, rounds and final result from version-one history", () => {
+  const r = match();
+  Object.assign(r, { max: 3, difficulty: "Hard", firstTurn: "one" });
+  start(r);
+  r.pulses = [true, false, true, true];
+  r.players[0].hand = ["Shield", "Repair Pack", "Spyglass"];
+  r.players[1].hand = ["Amplifier"];
+  beginHistory(r, 0);
+  const [host, guest] = r.players;
+  assert.ok(act(r, host, "Shield"));
+  assert.ok(act(r, host, "Route", "one"));
+  assert.ok(act(r, guest, "Amplifier"));
+  assert.ok(act(r, guest, "Route", "one"));
+  assert.ok(act(r, host, "Repair Pack"));
+  assert.ok(act(r, host, "Spyglass"));
+  assert.ok(act(r, host, "Route", "two"));
+  assert.ok(act(r, guest, "Route", "one"));
+  r.pulses = [false, true];
+  assert.ok(act(r, host, "Route", "one"));
+  const recorded = JSON.parse(JSON.stringify(r.history));
+  assert.ok(validHistory(recorded));
+  const t = buildReplay(recorded);
+  assert.equal(t.frames.length, recorded.events.length + 1);
+  assert.deepEqual(t.frames[0].power, [3, 3]);
+  assert.deepEqual(t.frames[0].shields, [false, false]);
+  assert.deepEqual(t.frames[2].shields, [true, false]);
+  assert.ok(t.frames[3].event.blocked);
+  assert.deepEqual(t.frames[3].shields, [false, false]);
+  assert.equal(t.frames[5].mult, 2);
+  assert.ok(t.frames[6].event.amplified);
+  assert.deepEqual(t.frames[6].power, [1, 3]);
+  const combo = t.frames.find((row) => row.combo.length === 2);
+  assert.deepEqual(combo.combo, ["Repair Pack", "Spyglass"]);
+  assert.deepEqual(combo.power, [2, 3]);
+  assert.deepEqual(
+    t.rounds.map((i) => t.frames[i].round),
+    [1, 1, 2],
+  );
+  assert.equal(t.frames.at(-1).winner, 1);
+  assert.deepEqual(t.frames.at(-1).power, [0, 3]);
+  assert.deepEqual(t.frames.at(-1).power, recorded.events.at(-1).power);
+  assert.deepEqual(recorded, r.history);
+  assert.equal(replaySeats(recorded, combo, 0)[0].power, 2);
+  assert.deepEqual(
+    replaySeats(recorded, combo, 1).map((p) => [p.id, p.near, p.power]),
+    [
+      [1, true, 3],
+      [0, false, 2],
+    ],
+  );
+});
+
+test("replay seeks immediately in both directions, including action and round boundaries", () => {
+  const track = buildReplay(completed());
+  const paints = [];
+  const p = replayController(track, {
+    paint: (_, state) => paints.push(state.index),
+    animate: () => assert.fail("Seeking must not animate"),
+  });
+  p.show();
+  p.seek(1000);
+  assert.equal(p.index, track.frames.length - 1);
+  p.step(-1);
+  assert.equal(track.frames[p.index].event.kind, "pulse");
+  p.seek(-100);
+  assert.equal(p.index, 0);
+  p.step(1, true);
+  assert.equal(p.index, 0);
+  p.step(1);
+  assert.equal(track.frames[p.index].event.kind, "pulse");
+  p.seek(1);
+  assert.deepEqual(paints, [0, 3, 2, 0, 2, 1]);
+  p.dispose();
+});
+
+const flushReplay = () => new Promise(setImmediate);
+
+test("rapid seek, pause, speed changes and disposal cancel old effects without advancing twice", async () => {
+  const track = buildReplay(completed());
+  const pending = [];
+  let running = 0,
+    peak = 0;
+  const p = replayController(track, {
+    paint() {},
+    animate(frame, speed, signal, arrive) {
+      running++;
+      peak = Math.max(peak, running);
+      return new Promise((resolve) => {
+        signal.addEventListener("abort", () => running--, { once: true });
+        pending.push({
+          speed,
+          signal,
+          arrive,
+          finish: () => {
+            if (!signal.aborted) running--;
+            resolve();
+          },
+        });
+      });
+    },
+  });
+  p.play();
+  p.seek(2);
+  p.seek(0);
+  p.play();
+  await flushReplay();
+  assert.deepEqual(
+    pending.map((x) => x.speed),
+    [1],
+  );
+  p.setSpeed(0.5);
+  p.setSpeed(2);
+  await flushReplay();
+  assert.deepEqual(
+    pending.map((x) => x.speed),
+    [1, 2],
+  );
+  assert.ok(pending[0].signal.aborted);
+  pending[0].arrive();
+  pending[0].finish();
+  assert.equal(p.index, 0);
+  p.setSpeed(4);
+  await flushReplay();
+  assert.equal(pending[2].speed, 4);
+  pending[2].arrive();
+  pending[2].arrive();
+  assert.equal(p.index, 1);
+  p.pause();
+  assert.ok(!p.playing);
+  assert.ok(pending[2].signal.aborted);
+  p.seek(3);
+  pending[2].finish();
+  await flushReplay();
+  assert.equal(p.index, 3);
+  assert.equal(peak, 1);
+  p.play();
+  await flushReplay();
+  assert.equal(p.index, 0);
+  p.dispose();
+  assert.ok(pending.at(-1).signal.aborted);
+  pending.at(-1).arrive();
+  assert.equal(p.index, 0);
+});
+
+test("replay completes and restarts from existing history without updating any record or lifetime totals", async () => {
+  const storage = historyStorage();
+  storage.setItem("dead-relay.lifetime.v1", "earlier statistics");
+  const stored = historyStore(storage);
+  assert.ok(stored.add(completed({ mode: "online" })));
+  const before = storage.getItem(historyKey);
+  const record = stored.list()[0];
+  const t = buildReplay(record);
+  const visited = [];
+  const p = replayController(t, {
+    paint() {},
+    animate(frame, _, __, arrive) {
+      visited.push(frame.event.kind);
+      arrive();
+    },
+  });
+  p.play();
+  await flushReplay();
+  assert.equal(p.index, t.frames.length - 1);
+  assert.equal(p.playing, false);
+  assert.deepEqual(visited, ["round", "pulse", "end"]);
+  p.restart();
+  assert.equal(p.index, 0);
+  await flushReplay();
+  assert.deepEqual(visited, ["round", "pulse", "end", "round", "pulse", "end"]);
+  assert.equal(storage.getItem(historyKey), before);
+  assert.equal(storage.getItem("dead-relay.lifetime.v1"), "earlier statistics");
+  p.dispose();
 });

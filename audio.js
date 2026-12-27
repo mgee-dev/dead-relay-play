@@ -22,28 +22,37 @@ export function audio(o) {
   master.gain.value = o.Master / 100;
   music.gain.value = o.Music / 2000;
 }
-export function sound(o, deep = false) {
-  if (!ctx) return;
+function stopOnAbort(osc, signal) {
+  if (!signal) return;
+  const stop = () => osc.stop();
+  signal.addEventListener("abort", stop, { once: true });
+  osc.onended = () => signal.removeEventListener("abort", stop);
+}
+export function sound(o, deep = false, { signal, speed = 1 } = {}) {
+  if (!ctx || signal?.aborted) return;
   const t = ctx.currentTime,
     g = ctx.createGain(),
     a = ctx.createOscillator();
   a.type = deep ? "triangle" : "sine";
   a.frequency.setValueAtTime(deep ? 170 : 780, t);
-  a.frequency.exponentialRampToValueAtTime(deep ? 32 : 170, t + 0.09);
+  a.frequency.exponentialRampToValueAtTime(deep ? 32 : 170, t + 0.09 / speed);
   g.gain.value = o.Effects / 300;
-  g.gain.exponentialRampToValueAtTime(0.0001, t + (deep ? 0.65 : 0.12));
+  g.gain.exponentialRampToValueAtTime(0.0001, t + (deep ? 0.65 : 0.12) / speed);
   a.connect(g);
   g.connect(master);
   a.start();
-  a.stop(t + 1);
+  a.stop(t + 1 / speed);
+  stopOnAbort(a, signal);
 }
 
-export function pulseSound(o, hit, phase) {
-  if (!ctx || !o.Effects || ctx.state !== "running") return;
+export function pulseSound(o, hit, phase, { signal, speed = 1 } = {}) {
+  if (!ctx || !o.Effects || ctx.state !== "running" || signal?.aborted) return;
   const blocked = hit.surge && !hit.loss;
   const energy = hit.amplified ? 1.34 : 1;
   const start = ctx.currentTime;
   function tone(type, from, to, duration, level, rise = 0.009) {
+    duration /= speed;
+    rise /= speed;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
@@ -58,6 +67,7 @@ export function pulseSound(o, hit, phase) {
     osc.connect(gain).connect(master);
     osc.start(start);
     osc.stop(start + duration);
+    stopOnAbort(osc, signal);
   }
   if (phase === "charge") {
     tone("triangle", 85, hit.surge ? 295 : 212, 0.145, 0.081, 0.093);

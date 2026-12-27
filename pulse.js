@@ -13,13 +13,15 @@ export function pulseFrame(elapsed, charge, flight, settle) {
 export const pulseDistance = (t) => t * t * (2 - t);
 
 export function pulseVisual(layer, scene, near, hit, options, events) {
+  const { signal, speed = 1 } = events;
+  if (signal?.aborted) return Promise.resolve();
   const still =
     options["Reduced motion"] ||
     matchMedia("(prefers-reduced-motion: reduce)").matches;
   const low = options["Low performance"];
-  const charge = still ? 0 : low ? 95 : 145;
-  const flight = still ? 0 : low ? 300 : hit.amplified ? 455 : 405;
-  const settle = still ? 600 : hit.amplified ? 520 : 445;
+  const charge = (still ? 0 : low ? 95 : 145) / speed;
+  const flight = (still ? 0 : low ? 300 : hit.amplified ? 455 : 405) / speed;
+  const settle = (still ? 600 : hit.amplified ? 520 : 445) / speed;
   const blocked = hit.surge && !hit.loss;
   layer.className =
     "resolving pulse-route " +
@@ -42,7 +44,8 @@ export function pulseVisual(layer, scene, near, hit, options, events) {
       deadline,
       landedAt,
       launched = false,
-      last = -Infinity;
+      last = -Infinity,
+      finished = false;
     function tick(now) {
       cancelAnimationFrame(request);
       if (!events.active()) return finish();
@@ -71,6 +74,9 @@ export function pulseVisual(layer, scene, near, hit, options, events) {
       else request = requestAnimationFrame(tick);
     }
     function finish() {
+      if (finished) return;
+      finished = true;
+      signal?.removeEventListener("abort", finish);
       clearTimeout(deadline);
       cancelAnimationFrame(request);
       paint(null);
@@ -79,6 +85,7 @@ export function pulseVisual(layer, scene, near, hit, options, events) {
     // Background tabs can suspend animation frames. Keep the result visible
     // for a full settle even if the first impact frame arrives late.
     deadline = setTimeout(() => tick(performance.now()), charge + flight + 80);
+    signal?.addEventListener("abort", finish, { once: true });
     tick(start);
   });
 }
