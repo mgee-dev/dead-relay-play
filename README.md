@@ -10,7 +10,7 @@ For Online 1v1, choose Host with relay, set the rules and select Create room. Sh
 
 The host browser runs the game and holds both hands and the pulse order. Only the guest's view is sent to the second browser. Play with a trusted friend because the host controls the match. No account is required. Settings and recent starting hands stay in local browser storage.
 
-Online matches use only the HTTPS relay. The browsers encrypt the game packets with AES-GCM and pass them through the public Piping Server at ppng.io. This third-party service can see network metadata and may be unavailable. There is no paid account or automatic billing. The waiting room expires in five minutes. Local modes do not connect to the relay.
+Online matches use only the HTTPS relay. The browsers encrypt the game packets with AES-GCM and pass them through the public Piping Server at ppng.io. This third-party service can see network metadata and may be unavailable. There is no paid account or automatic billing. The waiting room expires after 30 minutes if nobody joins. While waiting, the host retries temporary relay interruptions. Keep the host tab awake; connectivity and the relay service can still interrupt a room. Local modes do not connect to the relay.
 
 GitHub Pages serves the root of main. No build step is needed. For local development serve the repository root with any static HTTP server. Three.js is bundled under the MIT licence in three/LICENSE.
 

@@ -91,9 +91,10 @@ export function relayRoom(code, host, callbacks) {
         if (!response.ok) throw Error();
       } catch {
         if (closed) return;
-        if (++failures > 3) throw Error();
+        // A waiting host can retry transient relay failures until its lobby expires.
+        if (++failures > 3 && (!host || connected)) throw Error();
         if (failures === 1) callbacks.status?.("Relay interrupted · retrying…");
-        await new Promise((resolve) => setTimeout(resolve, 1000 * failures));
+        await new Promise((resolve) => setTimeout(resolve, Math.min(10000, 1000 * failures)));
         continue;
       }
       if (Number(response.headers.get("content-length")) > 8300) throw Error();
@@ -172,10 +173,10 @@ export function relayRoom(code, host, callbacks) {
       () =>
         end(
           host
-            ? "No one joined within five minutes. Create a new room."
+            ? "No one joined within 30 minutes. Create a new room."
             : "No reply. Check the 12-character code and keep the host tab open.",
         ),
-      host ? 300000 : 30000,
+      host ? 30 * 60 * 1000 : 30000,
     );
     if (host) callbacks.ready(code);
     else send({ type: "hello", version });

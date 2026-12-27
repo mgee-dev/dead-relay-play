@@ -1,4 +1,4 @@
-import { relayRoom } from "./relay.js?v=balance1";
+import { relayRoom } from "./relay.js?v=room30";
 import { tools } from "./game.js?v=itemweights2";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

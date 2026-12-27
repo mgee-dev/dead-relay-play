@@ -3,7 +3,7 @@ import {
   guestView,
   readView,
   validCode,
-} from "./online.js?v=itemweights2";
+} from "./online.js?v=room30";
 import { createMotion } from "./motion.js?v=chamber1";
 import { grab } from "./grab.js";
 import { start, act, bot } from "./game.js?v=itemweights2";
@@ -320,7 +320,7 @@ function connectRoom(code) {
           key.match(/.{4}/g).join(" ") +
           "</div>" +
           btn("copy", "Copy code") +
-          '<p role="status">Waiting for your friend… Keep this tab open.</p>',
+          '<p role="status">Waiting for your friend… This room stays open for up to 30 minutes. Keep this tab open and awake.</p>',
       );
     },
     status(message) {

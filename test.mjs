@@ -507,3 +507,32 @@ test("weighted refills preserve the battery roll and inventory constraints", () 
     assert.ok(!["Shield", "Unstable Battery", "Repair Pack"].includes(item));
   }
 });
+
+
+test("host waiting room expires after thirty minutes, not five", { timeout: 3000 }, async (t) => {
+  const realTimeout = globalThis.setTimeout;
+  let expire;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => {
+    if (ms === 30 * 60 * 1000) {
+      expire = fn;
+      return realTimeout(() => {}, ms);
+    }
+    return realTimeout(fn, ms, ...args);
+  });
+  t.mock.method(globalThis, "fetch", async (url, { signal }) =>
+    new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(Error("closed")), { once: true }),
+    ),
+  );
+  const ready = Promise.withResolvers(), ended = Promise.withResolvers();
+  const host = relayRoom("ABCD2345EFGH", true, {
+    ready: ready.resolve,
+    error: ended.resolve,
+  });
+  t.after(() => host.close());
+  await ready.promise;
+  assert.equal(typeof expire, "function");
+  expire();
+  assert.match(await ended.promise, /30 minutes/);
+  assert.equal(host.send({ type: "ping" }), false);
+});
