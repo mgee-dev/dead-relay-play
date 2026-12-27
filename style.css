@@ -556,7 +556,7 @@ main {
   border-color: #957042;
 }
 .gear .epic {
-  border-color: #b68a54;
+  border-color: #9270bd;
 }
 .item-rarity {
   font: 600 9px var(--mono);
@@ -569,7 +569,7 @@ main {
   color: var(--amber);
 }
 .epic .item-rarity {
-  color: #efc078;
+  color: #c5a5f2;
 }
 .gear button:disabled {
   background: #171c1e;
