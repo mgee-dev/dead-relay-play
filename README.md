@@ -41,3 +41,5 @@ Three.js constructs the active robot in the existing chamber and disposes of the
 See the [Graphics Engine guide](docs/graphics-engine.md) for quality settings, compatibility rendering, and before-and-after captures.
 
 See the [item animation guide](docs/item-animations.md) for activation timings, captures and browser measurements.
+
+See the [round transition guide](docs/round-transitions.md) for settings, captures and browser measurements.

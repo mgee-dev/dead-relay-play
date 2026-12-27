@@ -1,3 +1,5 @@
+import { roundCue } from "./round-cues.js?v=rounds1";
+import { roundVisual } from "./round-visual.js?v=rounds1";
 import { graphicsPresets, graphicsQuality } from "./graphics-quality.js?v=graphics2";
 import { opponents, selectOpponent, opponentName, rerollOpponent } from "./opponents.js?v=ai2";
 import {
@@ -15,8 +17,8 @@ import {
   paintWinChart,
 } from "./history-view.js?v=robots1";
 import { room, guestView, readView, validCode } from "./online.js?v=ai2";
-import { createMotion } from "./motion.js?v=items2";
-import { mountReplay } from "./replay-view.js?v=items2";
+import { createMotion } from "./motion.js?v=rounds1";
+import { mountReplay } from "./replay-view.js?v=rounds1";
 import { itemVisual } from "./item-visual.js?v=items2";
 import { receivedItem } from "./item-cues.js?v=items2";
 import { start, act, bot } from "./game.js?v=ai2";
@@ -91,6 +93,7 @@ const o = {
   Camera: true,
   Grain: true,
   CRT: true,
+  "Cinematic round transitions": true,
   "Reduced motion": matchMedia("(prefers-reduced-motion)").matches,
   "Low performance": false,
 };
@@ -143,7 +146,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=items2-reset")
+  import("./scene.js?v=rounds1")
     .then((m) => {
       if (o["Compatibility mode"] || $("#scene").classList.contains("motion")) return;
       scene = m.create(o);
@@ -179,6 +182,7 @@ const btn = (op, label, cls = "", id = "", off = false) =>
 let match,
   botTimer,
   itemController,
+  roundController,
   animating = false;
 const screen = document.createElement("div");
 screen.id = "impact";
@@ -275,7 +279,7 @@ async function resolveTurn() {
     return showItem(item);
   }
   const hit = match.effect;
-  if (!hit) return render();
+  if (!hit) return showRoundOrRender();
   delete match.effect;
   animating = true;
   cancelHold();
@@ -294,7 +298,11 @@ async function resolveTurn() {
         scene?.react?.(hit.loss ? "hit" : "shield");
       const seat = main.querySelector('[data-grid="' + hit.grid + '"]');
       const power = seat?.querySelector(".grid-power");
-      if (power) power.textContent = powerLabel(target, match.max);
+      if (power) {
+        // Refill counts become visible with the delivery, after the previous pulse.
+        const before = game.players.find((p) => p.id === hit.grid);
+        power.textContent = powerLabel({ ...target, count: before?.count ?? target.count }, match.max);
+      }
       const gauge = seat?.querySelector(".power-gauge");
       if (gauge) gauge.innerHTML = powerSegments(target.hp, match.max);
       if (hit.surge && !hit.loss) {
@@ -329,7 +337,7 @@ async function resolveTurn() {
   screen.className = "";
   main.removeAttribute("aria-busy");
   animating = false;
-  render(true);
+  return showRoundOrRender(true);
 }
 
 let revision = 0,
@@ -402,7 +410,7 @@ function connectRoom(code) {
       $("#status").textContent = "Relay" + (code ? " · Guest" : " · Host");
       if (!code) {
         modal.close();
-        restart();
+        enqueue(restart);
       } else lobby("Connected", "<p>Waiting for the host…</p>");
     },
     error(reason) {
@@ -518,6 +526,9 @@ window.addEventListener("pageshow", (e) => {
 });
 
 function menu() {
+  roundController?.abort();
+  roundController=null;
+  main.inert=false;
   itemController?.abort();
   itemController=null;
   stopReplay();
@@ -1134,34 +1145,101 @@ function restart() {
   if (link?.host) publishState(true);
   match.covered = match.shared;
   game = null;
-  render();
+  return showRoundOrRender();
+}
+async function showRoundOrRender(routed = false) {
+  const current = match;
+  if (
+    current.phase !== "play" ||
+    (game?.matchId === current.matchId && game.round === current.round) ||
+    !o["Cinematic round transitions"] ||
+    o["Reduced motion"]
+  )
+    return render(routed);
+  const view = matchView(current);
+  const cue = roundCue(game, view);
+  const staged = {
+    ...view,
+    hand: cue.carried,
+    roundChanging: true,
+    players: view.players.map((player) => ({
+      ...player,
+      count: Math.max(
+        0,
+        player.count -
+          cue.deliveries.filter(
+            (item) => item.near === (player.id === view.you),
+          ).length,
+      ),
+    })),
+  };
+  const controller = new AbortController();
+  roundController?.abort();
+  roundController = controller;
+  clearTimeout(botTimer);
+  cancelHold();
+  animating = true;
+  main.inert = true;
+  main.setAttribute("aria-busy", "true");
+  draw(staged);
+  presentScene(staged);
+  let arrived = false;
+  try {
+    await roundVisual(screen, scene, cue, o, {
+      signal: controller.signal,
+      allowSkip: true,
+      active: () => match === current,
+      counts() {
+        sound(o, true, { signal: controller.signal });
+      },
+      arrive() {
+        arrived = true;
+        render(true, true);
+        if (!scene?.drawRound && view.opponent) scene?.react?.("round");
+      },
+    });
+  } finally {
+    if (roundController === controller) {
+      roundController = null;
+      main.inert = false;
+      main.removeAttribute("aria-busy");
+      animating = false;
+      if (match === current) {
+        if (!arrived) render(true, true);
+        main.querySelector("h2")?.focus({ preventScroll: true });
+        scheduleBot(current);
+      }
+    }
+  }
 }
 function active() {
   return match.players.find((x) => x.id === match.turn);
 }
+function matchView(r) {
+  const me = r.shared ? active() : r.players[0];
+  return link && !link.host
+    ? r
+    : {
+        ...r,
+        you: me.id,
+        hand: r.covered ? [] : me.hand.slice(),
+        peek: r.covered ? null : me.peek,
+        log: r.log.slice(),
+        players: r.players.map((x) => ({
+          id: x.id,
+          name: x.name,
+          count: x.hand.length,
+          hp: x.hp,
+          shield: x.shield,
+        })),
+        bad: r.pulses.filter(Boolean).length,
+        total: r.pulses.length,
+      };
+}
 function render(routed = false, holdBot = false) {
   clearTimeout(botTimer);
   const r = match,
-    me = r.shared ? active() : r.players[0];
-  const g =
-    link && !link.host
-      ? r
-      : {
-          ...r,
-          you: me.id,
-          hand: r.covered ? [] : me.hand.slice(),
-          peek: r.covered ? null : me.peek,
-          log: r.log.slice(),
-          players: r.players.map((x) => ({
-            id: x.id,
-            name: x.name,
-            count: x.hand.length,
-            hp: x.hp,
-            shield: x.shield,
-          })),
-          bad: r.pulses.filter(Boolean).length,
-          total: r.pulses.length,
-        };
+    g = matchView(r);
   if (
     !routed &&
     game &&
@@ -1191,7 +1269,7 @@ function render(routed = false, holdBot = false) {
   }
   apply();
 
-  if(!holdBot)scheduleBot(r);
+  if (!holdBot) scheduleBot(r);
 }
 function scheduleBot(r) {
   if (r.phase === "play" && active()?.ai) {
@@ -1201,7 +1279,6 @@ function scheduleBot(r) {
     }, 1150);
   }
 }
-
 function play(value, target) {
   if (link) {
     if (!game || pending || game.turn !== game.you || game.phase !== "play")
@@ -1279,7 +1356,7 @@ function draw(g) {
     end = g.phase === "end",
     turn = g.turn === g.you && !end;
   const current = g.players.find((x) => x.id === g.turn);
-  if (g.shared && g.covered) {
+  if (g.shared && g.covered && !g.roundChanging) {
     modal.close();
     main.innerHTML =
       '<section class="panel handoff terminal"><small class="terminal-label">Pass &amp; Play</small><h2>Pass to ' +
@@ -1334,7 +1411,7 @@ function draw(g) {
   const won = g.turn === g.you;
   const hasHistory =
     end && histories.list().some((record) => record.id === g.matchId);
-  const title = end
+  const title = g.roundChanging ? "Preparing relay" : end
     ? g.shared
       ? g.winner + " wins"
       : won
@@ -1353,7 +1430,7 @@ function draw(g) {
     "</small><h2>" +
     title +
     "</h2></div>" +
-    (end
+    (end || g.roundChanging
       ? ""
       : '<div class="row panel-nav">' +
         btn("help", "Help") +
@@ -1394,7 +1471,7 @@ function draw(g) {
             "</p>"
           : "") +
         itemSummary(g)
-      : turnPanel(g, me, turn, btn)) +
+      : g.roundChanging ? "" : turnPanel(g, me, turn, btn)) +
     "</section>";
   for (const b of main.querySelectorAll(".gear button")) {
     const img = new Image();
@@ -1514,7 +1591,8 @@ document.onclick = async (e) => {
     }
     return;
   }
-  if (op === "reset" && (!link || link.host)) return restart();
+  if (op === "reset" && (!link || link.host))
+    return link?.host ? enqueue(restart) : restart();
   if (op === "reveal") {
     match.covered = false;
     return render();
@@ -1528,7 +1606,7 @@ document.onclick = async (e) => {
         ["Display", ["Graphics quality", "Shadows", "Camera", "Grain", "CRT"]],
         [
           "Accessibility & performance",
-          ["Reduced motion", "Compatibility mode"],
+          ["Reduced motion", "Cinematic round transitions", "Compatibility mode"],
         ],
       ]
         .map(

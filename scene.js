@@ -1,5 +1,7 @@
+import { createRoundScene } from "./round-scene.js?v=rounds1";
+import { tableSlot } from "./round-cues.js?v=rounds1";
 import { createItemScene } from "./item-scene.js?v=items2-reset";
-import { createRobot } from "./robot-models.js?v=graphics2";
+import { createRobot } from "./robot-models.js?v=rounds1";
 import {
   createSurfaces,
   batchParts,
@@ -482,6 +484,11 @@ export function create(options) {
   accent.position.set(0, 0.66, 0.53);
   s.add(accent);
   const items = createItemScene(hub, models, accent);
+  const rounds = createRoundScene(s, models);
+  let round,
+    previousRotorTime,
+    rotorOffset = 0;
+  const readyTint = new T.Color(0xbadfd0);
   pool.visible = false;
   const root = canvas.parentElement;
   function resize() {
@@ -566,15 +573,23 @@ export function create(options) {
       7.78 - sway + framing * 0.23,
     );
     cam.lookAt(0, 0.77, -0.87 + sway * 1.1);
-    const strength = pulse.spillLight.intensity / 7;
+    const strength = round?.charge ?? pulse.spillLight.intensity / 7;
     console.pose(still ? 0 : t, strength, pulse.spillLight.color, low);
     const phase = still ? 0 : (t % 5000) / 5000;
     const breath = Math.sin(phase * Math.PI * 2);
-    rotor.rotation.y = still ? 0 : t * 0.00028 + items.spin;
+    if (round && previousRotorTime !== undefined) {
+      const step = Math.max(0, Math.min(85, t - previousRotorTime));
+      rotorOffset =
+        (rotorOffset +
+          step * 0.00028 * (-0.84 * round.reset + 1.8 * round.charge)) %
+        (Math.PI * 2);
+    }
+    previousRotorTime = t;
+    rotor.rotation.y = still ? 0 : t * 0.00028 + rotorOffset + items.spin;
     core.rotation.y = still ? 0 : t * 0.00072;
     core.position.y = 0.78 + 0.045 * breath;
-    robot.pose(t, still, low);
-    rim.intensity = low ? 16 : 25 + breath * 1.8;
+    robot.pose(t, still, low, round);
+    rim.intensity = (low ? 16 : 25 + breath * 1.8) * (round?.chamber ?? 1);
     fine.visible = quality === "Ultra";
     pool.visible = quality !== "Low";
     if (!pulsePhase) {
@@ -582,6 +597,21 @@ export function create(options) {
       coil.material.color
         .copy(idleCoil)
         .lerp(items.relayTint, items.relayStrength);
+    }
+    if (round) {
+      const level = (1 - 0.78 * round.reset) * round.chamber;
+      lamp.color.multiplyScalar(level).lerp(readyTint, 0.51 * round.charge);
+      coil.material.color
+        .multiplyScalar(level)
+        .lerp(readyTint, 0.58 * round.charge);
+      for (let i = 0; i < gridLamps.length; i++)
+        gridLamps[i].color
+          .copy(stationColors[i])
+          .multiplyScalar(level)
+          .lerp(readyTint, 0.3 * round.ready);
+      accent.position.set(0, 0.73, 0.28);
+      accent.color.copy(readyTint);
+      accent.intensity = low ? 0 : round.charge * 4.3 + round.ready * 0.8;
     }
     r.render(s, cam);
     canvas.dataset.rendered = "true";
@@ -599,6 +629,16 @@ export function create(options) {
   }
   visible();
   return {
+    drawRound(frame, cue) {
+      if (disposed || !rounds.draw(frame, cue, quality ?? "High")) return;
+      round = frame;
+      if (!frame) {
+        accent.intensity = 0;
+        gridLamps.forEach((lamp, i) => lamp.color.copy(stationColors[i]));
+      }
+      dirty = true;
+      draw(performance.now(), !frame);
+    },
     drawPulse(frame, near, hit) {
       if (disposed) return;
       pulse.draw(frame, near, hit, quality ?? "High");
@@ -651,6 +691,7 @@ export function create(options) {
       removeEventListener("resize", resize);
       pulse.dispose();
       items.reset();
+      rounds.draw(null);
       robot.dispose();
       key.shadow.dispose();
       disposeGraphics(s);
@@ -709,6 +750,7 @@ export function create(options) {
         if (g.phase === "end" && previousPhase === "play")
           robot.react(g.turn === "two" ? "win" : "lose");
         else if (
+          !g.roundChanging &&
           g.phase === "play" &&
           (g.round !== previousRound || previousPhase !== "play")
         )
@@ -766,7 +808,7 @@ export function create(options) {
       list.forEach((n, i) => {
         const m = models[n];
         m.visible = true;
-        m.position.set(i % 2 ? -2.1 : 2.1, 0, i < 2 ? 0.96 : -0.99);
+        m.position.set(...tableSlot(i));
         m.rotation.y = i % 2 ? -0.36 : 0.36;
       });
       for (const button of document.querySelectorAll(".gear button")) {

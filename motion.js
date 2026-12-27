@@ -1,3 +1,4 @@
+import { backdropSlot } from "./round-cues.js?v=rounds1";
 import { remainingItems } from "./item-cues.js?v=items2";
 import { opponents, opponentId } from "./opponents.js?v=robots1";
 export function createMotion() {
@@ -159,6 +160,7 @@ export function createMotion() {
         if (g.phase === "end" && previousPhase === "play")
           react(g.turn === "two" ? "win" : "lose");
         else if (
+          !g.roundChanging &&
           g.phase === "play" &&
           (g.round !== previousRound || previousPhase !== "play")
         )
@@ -186,8 +188,9 @@ export function createMotion() {
           img.dataset.name = name;
           img.src =
             "./assets/" + name.toLowerCase().replaceAll(" ", "-") + ".png";
-          img.style.left = (i % 2 ? 24 : 76) + "%";
-          img.style.top = (i < 2 ? 65 : 53) + "%";
+          const [x, y] = backdropSlot(i);
+          img.style.left = x + "%";
+          img.style.top = y + "%";
           props.append(img);
         });
       }

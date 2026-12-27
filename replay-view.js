@@ -1,3 +1,5 @@
+import { replayRound } from "./round-cues.js?v=rounds1";
+import { roundVisual } from "./round-visual.js?v=rounds1";
 import { opponentId } from "./opponents.js?v=robots1";
 import {
   buildReplay,
@@ -282,9 +284,18 @@ export function mountReplay(
             },
           },
         );
+      } else if (e.kind === "round") {
+        await roundVisual(screen, scene(), replayRound(e), opts, {
+          signal,
+          speed,
+          arrive() {
+            if (record.mode === "solo" && !scene()?.drawRound)
+              scene()?.react?.("round");
+            arrive();
+          },
+          counts: () => sound(opts, true, { signal, speed }),
+        });
       } else {
-        if (record.mode === "solo" && e.kind === "round")
-          scene()?.react?.("round");
         if (record.mode === "solo" && e.kind === "end")
           scene()?.react?.(record.winner === 1 ? "win" : "lose");
         arrive();
