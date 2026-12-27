@@ -16,7 +16,7 @@ GitHub Pages serves the root of main. No build step is needed. For local develop
 
 Run `node --test test.mjs` with Node 22.18 or later. The relay tests use an in-memory transport and do not contact the public service.
 
-Run `node balance.mjs` for a seeded comparison of Classic, Quick match and Full kit. Each pairing runs 4,000 matches. A is the first named difficulty, alternating seats. Recovery counts wins by the first grid to fall two power behind while still online. Duplicate rate counts round-start hands containing repeated items. These are bot estimates, not player win predictions.
+Run `node balance.mjs` for seeded, seat-swapped AI comparisons. See the [AI engine guide](docs/ai-engine.md) for tournament options, calibration results and known limitations.
 
 ## Match history
 

@@ -1,5 +1,5 @@
 import { opponents, opponentId } from "./opponents.js?v=robots1";
-import { tools } from "./game.js?v=robots1";
+import { tools } from "./game.js?v=ai2";
 
 export const lifetimeKey = "dead-relay.lifetime.v1";
 const items = [...tools, "Unstable Battery"];

@@ -1,4 +1,4 @@
-import { opponents, selectOpponent, opponentName, rerollOpponent } from "./opponents.js?v=random-rematch1";
+import { opponents, selectOpponent, opponentName, rerollOpponent } from "./opponents.js?v=ai2";
 import {
   beginHistory,
   historyStore,
@@ -13,13 +13,13 @@ import {
   detailedMarkup,
   paintWinChart,
 } from "./history-view.js?v=robots1";
-import { room, guestView, readView, validCode } from "./online.js?v=robots1";
+import { room, guestView, readView, validCode } from "./online.js?v=ai2";
 import { createMotion } from "./motion.js?v=robots1";
 import { mountReplay } from "./replay-view.js?v=robots1";
 import { itemVisual } from "./item-visual.js?v=replay1";
 import { grab } from "./grab.js";
-import { start, act, bot } from "./game.js?v=robots1";
-import { help, turnPanel } from "./turn.js?v=robots1";
+import { start, act, bot } from "./game.js?v=ai2";
+import { help, turnPanel } from "./turn.js?v=ai2";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, sound, pulseSound } from "./audio.js?v=replay1";
 import {
@@ -28,7 +28,7 @@ import {
   saveLifetime,
   recordLifetime,
   lifetimeReport,
-} from "./lifetime.js?v=robots1";
+} from "./lifetime.js?v=ai2";
 import {
   maxPresets,
   presetFields,
@@ -742,9 +742,9 @@ const presets = {
   "No items": [6, 0, 0, "auto"],
 };
 const difficultyChoices = [
-  ["Easy", "Sometimes guesses; uses at most one item per turn."],
-  ["Medium", "Uses pulse counts and basic combinations."],
-  ["Hard", "Plans around power, shields and combinations."],
+  ["Easy", "Considers likely outcomes. Uses at most one item per turn."],
+  ["Medium", "Plans simple combinations with up to two items per turn."],
+  ["Hard", "Looks further ahead and uses the full match item limit."],
 ];
 const distributionChoices = [
   ["balanced", "Close to half Clear and half Surge."],
@@ -1552,7 +1552,7 @@ document.onclick = async (e) => {
               "</p>",
           )
           .join("") +
-        "<p>In Singleplayer, Easy sometimes guesses and plays one item at most. Medium uses the pulse counts and basic combinations. Hard plans around grid power, shields and item combinations. Pass & Play uses one device. For Online 1v1, host a room and share the code with a friend. Keep both tabs open. Reloading ends the match.</p>",
+        "<p>In Singleplayer, Easy considers likely outcomes and uses one item at most. Medium plans simple combinations with up to two items. Hard looks further ahead and uses the full match item limit. Pass & Play uses one device. For Online 1v1, host a room and share the code with a friend. Keep both tabs open. Reloading ends the match.</p>",
     );
 
   if (op === "pick")
