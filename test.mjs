@@ -1,3 +1,18 @@
+import {
+  analyzeHistory,
+  beginHistory,
+  captureAction,
+  detailedStats,
+  filterEvents,
+  filterHistory,
+  historyKey,
+  historyLimit,
+  historyPackets,
+  historyReceiver,
+  historyStore,
+  outcome,
+  validHistory,
+} from "./match-history.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { start, act, bot, surgeCount, drawItem } from "./game.js";
@@ -535,4 +550,326 @@ test("host waiting room expires after thirty minutes, not five", { timeout: 3000
   expire();
   assert.match(await ended.promise, /30 minutes/);
   assert.equal(host.send({ type: "ping" }), false);
+});
+
+test("completed timeline records rounds, repeated control, shields, item power and combinations", () => {
+  const r = match([], [true, true, false, true]);
+  r.max = 3;
+  r.difficulty = "Hard";
+  start(r);
+  r.pulses = [true, false, true, true];
+  r.players[0].hand = ["Shield", "Repair Pack", "Spyglass"];
+  r.players[1].hand = ["Amplifier"];
+  beginHistory(r, 0);
+  const one = r.players[0],
+    two = r.players[1];
+  assert.equal(act(r, two, "Amplifier"), false);
+  assert.ok(act(r, one, "Shield"));
+  assert.ok(act(r, one, "Route", "one"));
+  assert.ok(act(r, two, "Amplifier"));
+  assert.ok(act(r, two, "Route", "one"));
+  assert.ok(act(r, one, "Repair Pack"));
+  assert.ok(act(r, one, "Spyglass"));
+  assert.ok(act(r, one, "Route", "two"));
+  assert.ok(act(r, two, "Route", "one"));
+  assert.deepEqual(
+    r.history.events.filter((e) => e.kind === "round").map((e) => e.round),
+    [1, 2],
+  );
+  r.pulses = [false, true];
+  assert.ok(act(r, one, "Route", "one"));
+  const record = r.history;
+  assert.ok(validHistory(record));
+  assert.deepEqual(
+    record.events
+      .filter((e) => e.kind === "pulse")
+      .map((e) => [e.turn, e.actor, e.target, e.surge, e.blocked, e.loss]),
+    [
+      [1, 0, 0, true, true, 0],
+      [2, 1, 0, true, false, 2],
+      [3, 0, 1, false, false, 0],
+      [4, 1, 0, true, false, 1],
+      [5, 0, 0, true, false, 1],
+    ],
+  );
+  const result = analyzeHistory(record);
+  assert.equal(result.turns, 5);
+  assert.equal(result.rounds, 2);
+  assert.deepEqual(result.final, [0, 3]);
+  assert.deepEqual(result.players[0], {
+    items: { Shield: 1, "Repair Pack": 1, Spyglass: 1 },
+    clear: 0,
+    surge: 4,
+    restored: 1,
+    lost: 4,
+    blocks: 1,
+    turns: 3,
+    combos: { "Repair Pack → Spyglass": 1 },
+  });
+  assert.equal(result.players[1].clear, 1);
+  assert.deepEqual(result.progression[0], [3, 3]);
+  assert.deepEqual(result.progression.at(-1), [0, 3]);
+  assert.equal(filterEvents(record, "yours", 1).length, 3);
+  assert.equal(filterEvents(record, "items", 0).length, 4);
+  assert.equal(outcome(record), "defeat");
+  assert.ok(!JSON.stringify(record).includes('"peek"'));
+});
+
+test("retrospective records include discarded results and retained control without exposing scans", () => {
+  const r = match();
+  r.difficulty = "Medium";
+  r.max = 2;
+  start(r);
+  r.pulses = [true, true, false, false];
+  r.players[0].hand = ["Discard", "Spyglass"];
+  beginHistory(r, 0);
+  assert.ok(play(r, "Discard"));
+  assert.equal(r.history.events[1].discarded, false);
+  assert.equal(r.players[0].peek, false);
+  assert.ok(play(r, "Route", "one"));
+  assert.equal(r.history.events[2].next, 0);
+  assert.equal(r.history.events[3].kind, "turn");
+  assert.ok(play(r, "Route", "two"));
+  assert.ok(act(r, r.players[1], "Route", "two"));
+  assert.ok(validHistory(r.history));
+  assert.equal(filterEvents(r.history, "pulses", 0).length, 4);
+  const view = guestView(r);
+  assert.equal(view.history, undefined);
+  assert.equal(view.pulses, undefined);
+});
+
+function completed({
+  mode = "solo",
+  difficulty = "Easy",
+  winner = 0,
+  id = 1,
+  at = 1000,
+} = {}) {
+  const r = match();
+  Object.assign(r, {
+    max: 1,
+    difficulty,
+    shared: mode === "shared",
+    online: mode === "online",
+    firstTurn: "one",
+  });
+  start(r);
+  r.matchId = id.toString(16).padStart(32, "0");
+  r.pulses = [false, true];
+  beginHistory(r, at);
+  assert.ok(
+    captureAction(
+      r,
+      r.players[0],
+      "Route",
+      winner === 0 ? "two" : "one",
+      () => {
+        r.players[1 - winner].hp = 0;
+        r.effect = {
+          grid: winner === 0 ? "two" : "one",
+          surge: true,
+          amplified: false,
+          loss: 1,
+        };
+        r.phase = "end";
+        r.turn = winner === 0 ? "one" : "two";
+        return true;
+      },
+      () => at + 1100,
+    ),
+  );
+  assert.ok(validHistory(r.history));
+  return r.history;
+}
+
+function historyStorage() {
+  const entries = new Map();
+  return {
+    getItem: (k) => entries.get(k) ?? null,
+    setItem: (k, v) => entries.set(k, v),
+    removeItem: (k) => entries.delete(k),
+  };
+}
+
+test("detailed storage survives reload, deduplicates, caps history, and preserves other storage", () => {
+  const store = historyStorage();
+  store.setItem("dead-relay.lifetime.v1", "legacy statistics");
+  store.setItem("dead-relay.presets.v1", "legacy presets");
+  const h = historyStore(store);
+  for (let i = 1; i <= historyLimit + 5; i++)
+    assert.ok(h.add(completed({ id: i, at: i })));
+  assert.ok(h.add(completed({ id: historyLimit + 5, at: 1000 })));
+  const reloaded = historyStore(store);
+  assert.equal(reloaded.list().length, historyLimit);
+  assert.equal(
+    reloaded.list()[0].id,
+    (historyLimit + 5).toString(16).padStart(32, "0"),
+  );
+  assert.equal(reloaded.list().at(-1).startedAt, 6);
+  assert.ok(reloaded.remove(reloaded.list()[0].id));
+  assert.equal(historyStore(store).list().length, historyLimit - 1);
+  assert.ok(reloaded.clear());
+  assert.deepEqual(historyStore(store).list(), []);
+  assert.equal(store.getItem("dead-relay.lifetime.v1"), "legacy statistics");
+  assert.equal(store.getItem("dead-relay.presets.v1"), "legacy presets");
+});
+
+test("blocked, full or corrupt storage leaves verified session records available", () => {
+  const storage = historyStorage();
+  storage.setItem(historyKey, "{bad json");
+  assert.deepEqual(historyStore(storage).list(), []);
+  for (const backing of [
+    null,
+    {
+      ...storage,
+      setItem() {
+        throw Error("full");
+      },
+    },
+  ]) {
+    const h = historyStore(backing);
+    const record = completed();
+    assert.equal(h.add(record), false);
+    assert.equal(h.add(record), false);
+    assert.ok(h.temporary(record.id));
+    assert.deepEqual(h.list(), [record]);
+    assert.ok(h.remove(record.id));
+    assert.deepEqual(h.list(), []);
+  }
+});
+
+test("filters and streaks derive from retained matches, with Pass & Play outside personal results", () => {
+  const records = [
+    completed({ id: 1, at: 1, winner: 0 }),
+    completed({ id: 2, at: 2, winner: 0, difficulty: "Hard" }),
+    completed({ id: 3, at: 3, winner: 1, mode: "online" }),
+    completed({ id: 4, at: 4, winner: 0, mode: "shared" }),
+    completed({ id: 5, at: 5, winner: 1 }),
+  ];
+  assert.deepEqual(
+    filterHistory(records, {
+      mode: "solo",
+      difficulty: "Easy",
+      result: "defeat",
+    }).map((r) => r.startedAt),
+    [5],
+  );
+  assert.deepEqual(
+    filterHistory(records, { result: "victory", date: "oldest" }).map(
+      (r) => r.startedAt,
+    ),
+    [1, 2],
+  );
+  const s = detailedStats(records);
+  assert.deepEqual(
+    [s.personal, s.streak, s.longestWin, s.longestLoss, s.duration, s.rounds],
+    [4, -2, 2, 2, 1100, 1],
+  );
+  assert.deepEqual(s.rates, [100, 100, 67, 50]);
+  assert.deepEqual(s.byDifficulty.map(row => [row.name, row.count, row.rounds]),
+    [["Easy", 2, 1], ["Medium", 0, null], ["Hard", 1, 1]]);
+});
+
+test("online history packets require the matching completed state and validate the guest perspective", () => {
+  const record = completed({ mode: "online", winner: 1 });
+  const packets = historyPackets(record);
+  assert.ok(packets.length);
+  const onlineEnd = {
+    phase: "end",
+    matchId: record.id,
+    turn: "two",
+    players: [{ hp: 0 }, { hp: 1 }],
+  };
+  const receiver = historyReceiver();
+  receiver.expect({ ...onlineEnd, phase: "play" }, packets.length);
+  assert.equal(receiver.accept(packets[0]), null);
+  receiver.expect({ ...onlineEnd, matchId: "f".repeat(32) }, packets.length);
+  assert.equal(receiver.accept(packets[0]), null);
+  receiver.expect(onlineEnd, packets.length);
+  assert.equal(receiver.accept({ ...packets[0], part: 2 }), null);
+  assert.deepEqual(
+    packets.reduce((result, p) => receiver.accept(p) ?? result, null),
+    { ...record, perspective: 1 },
+  );
+  assert.equal(receiver.accept(packets[0]), null);
+  receiver.expect({ ...onlineEnd, turn: "one" }, packets.length);
+  assert.equal(
+    packets.reduce((result, p) => receiver.accept(p) ?? result, null),
+    null,
+  );
+  assert.deepEqual(historyPackets({ ...record, endedAt: null }), []);
+  assert.equal(validHistory({ ...record, players: ["<img>", "Guest"] }), false);
+});
+
+test("long completed matches use bounded relay packets and store after a rematch without duplicates", () => {
+  const r = match();
+  r.difficulty = "Hard";
+  r.online = true;
+  r.max = 12;
+  start(r);
+  r.pulses = [true, true, true, false, false, false, false, false];
+  beginHistory(r);
+  for (let i = 0; i < 120 && r.phase === "play"; i++) {
+    const p = r.players.find((p) => p.id === r.turn);
+    if (i % 5 === 0 && r.pulses.length > 1 && !r.used.includes("Discard")) {
+      p.hand.push("Discard");
+      act(r, p, "Discard");
+    }
+    act(r, p, "Route", r.turn === "one" ? "two" : "one");
+  }
+  assert.ok(validHistory(r.history));
+  const first = r.history;
+  const store = historyStore(historyStorage());
+  assert.ok(store.add(first));
+  assert.ok(store.add(first));
+  const parts = historyPackets(first);
+  assert.ok(parts.length > 1);
+  assert.ok(
+    parts.every(
+      (packet) =>
+        new TextEncoder().encode(JSON.stringify(packet)).length < 8272,
+    ),
+  );
+  const receiver = historyReceiver();
+  receiver.expect(
+    { phase: "end", matchId: r.matchId, turn: r.turn, players: r.players },
+    parts.length,
+  );
+  assert.deepEqual(
+    parts.reduce((last, part) => receiver.accept(part) ?? last, null),
+    { ...first, perspective: 1 },
+  );
+  start(r);
+  beginHistory(r);
+  assert.notEqual(r.history.id, first.id);
+  assert.equal(r.history.events.length, 1);
+  assert.equal(store.list().length, 1);
+});
+
+test("the byte budget evicts an older large record without truncating newer events", () => {
+  const r = match();
+  Object.assign(r, { max: 1, difficulty: "Hard", roundSize: 4, refill: 0 });
+  start(r);
+  r.pulses = [true, false, true, false];
+  beginHistory(r, 1000);
+  for (let i = 0; i < 730; i++) {
+    for (const p of r.players) {
+      assert.ok(act(r, p, "Route", p.id));
+      p.hand = ["Shield"];
+      assert.ok(act(r, p, "Shield"));
+      assert.ok(act(r, p, "Route", p.id));
+    }
+    r.pulses = [true, false, true, false];
+  }
+  r.pulses = [false, true, false, true];
+  assert.ok(play(r, "Route", "two"));
+  assert.ok(validHistory(r.history));
+  const newer = { ...r.history, id: "f".repeat(32), endedAt: r.history.endedAt + 1 };
+  const disk = historyStorage();
+  const store = historyStore(disk);
+  assert.ok(store.add(r.history));
+  assert.ok(store.add(newer));
+  assert.deepEqual(store.list().map(row => row.id), [newer.id]);
+  assert.equal(store.list()[0].events.length, newer.events.length);
+  assert.ok(disk.getItem(historyKey).length <= 1_000_000);
 });

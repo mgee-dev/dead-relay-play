@@ -1339,3 +1339,216 @@ body:not(.still) #scene.critical::before {
   -webkit-mask-image: linear-gradient(#000 0 70%, transparent);
   mask-image: linear-gradient(#000 0 70%, transparent);
 }
+
+/* Match records use the same terminal layout and signal palette. */
+.match-history > p,
+.log-transfer {
+  margin: 7px 0;
+  font-size: 13px;
+}
+.history-filters,
+.log-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 12px 0 6px;
+}
+.history-filters label,
+.log-filters label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.history-filters select,
+.log-filters select {
+  color: var(--ink);
+}
+.history-count,
+#log-count {
+  color: var(--muted);
+  font: 12px var(--mono);
+  margin: 7px 0;
+}
+.record-list,
+.event-log,
+.recent-matches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.record-row {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.record-row time {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.record-row small {
+  display: block;
+  color: var(--muted);
+  margin: 4px 0 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.record-actions button,
+.match-history .stats-actions button,
+.match-result .log-action {
+  font-size: 13px;
+}
+.danger-action {
+  color: var(--surge);
+}
+.outcome-victory,
+.pulse-clear {
+  color: var(--clear);
+}
+.outcome-defeat,
+.pulse-surge {
+  color: var(--surge);
+}
+.match-result .log-action {
+  border-color: #9b7a4e;
+  color: var(--amber);
+}
+.match-result .log-action:disabled,
+.match-history button:disabled {
+  opacity: 0.62;
+}
+dialog:has(.completed-log) {
+  width: min(720px, calc(100vw - 24px));
+}
+.detail-analysis {
+  border-block: 1px solid var(--line);
+  margin: 10px 0;
+}
+.detail-analysis h3,
+.history-stats h3 {
+  margin: 14px 0 5px;
+}
+.history-table,
+.combo-row {
+  margin: 6px 0;
+}
+.combo-row {
+  display: grid;
+  grid-template-columns: minmax(75px, 0.5fr) 1fr;
+  gap: 8px;
+  font-size: 13px;
+}
+.combo-row strong,
+.combo-row span {
+  overflow-wrap: anywhere;
+}
+.setting-list {
+  margin: 7px 0 12px;
+}
+.setting-list > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.setting-list dt {
+  color: var(--muted);
+}
+.setting-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.chart-legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font: 12px var(--mono);
+}
+.chart-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 19px;
+  margin-right: 5px;
+  border-top: 2px solid var(--clear);
+  vertical-align: middle;
+}
+.chart-legend span + span::before {
+  border-top: 2px dashed var(--amber);
+}
+.history-chart {
+  display: block;
+  width: 100%;
+  height: 208px;
+  margin: 0 0 10px;
+}
+.event-row {
+  display: grid;
+  grid-template-columns: minmax(50px, auto) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 7px 4px 7px 8px;
+  border-top: 1px solid var(--line);
+  border-left: 2px solid var(--clear);
+  font-size: 13px;
+}
+.event-row.event-rival {
+  border-left-color: var(--amber);
+}
+.event-row small,
+.event-power {
+  color: var(--muted);
+  font: 11px/1.5 var(--mono);
+}
+.event-row > div > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.event-power {
+  white-space: nowrap;
+}
+#log-more {
+  margin-top: 7px;
+}
+.history-stats {
+  border-top: 1px solid var(--line);
+  margin-top: 15px;
+}
+.recent-matches li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.recent-matches time {
+  color: var(--muted);
+}
+@media (max-width: 420px) {
+  .record-row time {
+    display: block;
+    margin-left: 0;
+  }
+  .event-row {
+    gap: 4px;
+    padding-left: 4px;
+  }
+}
+.chart-legend.guest-chart span::before {
+  border-color: var(--amber);
+}
+.chart-legend.guest-chart span + span::before {
+  border-color: var(--clear);
+}
+.timeline-key {
+  font-size: 12px;
+}

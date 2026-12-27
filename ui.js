@@ -1,13 +1,22 @@
 import {
-  room,
-  guestView,
-  readView,
-  validCode,
-} from "./online.js?v=room30";
+  beginHistory,
+  historyStore,
+  historyPackets,
+  historyReceiver,
+} from "./match-history.js?v=matches1";
+import {
+  historyList,
+  historyNotice,
+  matchLogMarkup,
+  bindMatchLog,
+  detailedMarkup,
+  paintWinChart,
+} from "./history-view.js?v=matches1";
+import { room, guestView, readView, validCode } from "./online.js?v=matches1";
 import { createMotion } from "./motion.js?v=chamber1";
 import { grab } from "./grab.js";
-import { start, act, bot } from "./game.js?v=itemweights2";
-import { help, turnPanel } from "./turn.js?v=terminal1";
+import { start, act, bot } from "./game.js?v=matches1";
+import { help, turnPanel } from "./turn.js?v=matches1";
 import { pulseVisual } from "./pulse.js?v=cinema1";
 import { audio, sound, pulseSound } from "./audio.js?v=cinema1";
 import {
@@ -16,7 +25,7 @@ import {
   saveLifetime,
   recordLifetime,
   lifetimeReport,
-} from "./lifetime.js?v=itemweights2";
+} from "./lifetime.js?v=matches1";
 import {
   maxPresets,
   presetFields,
@@ -32,10 +41,17 @@ try {
   /* Storage may be blocked. */
 }
 let lifetime = loadLifetime(statsStorage);
+const histories = historyStore(statsStorage);
+let lastSavedMatch;
+const historyFilters = { mode: "", difficulty: "", result: "", date: "newest" };
 let statsSaved = !!statsStorage;
 
 function recordCompletion(r) {
   if (r?.phase !== "end") return;
+  if (r.history && r.matchId !== lastSavedMatch) {
+    lastSavedMatch = r.matchId;
+    histories.add(r.history);
+  }
   if (statsSaved) lifetime = loadLifetime(statsStorage);
   const next = recordLifetime(lifetime, r, link && !link.host ? "two" : "one");
   if (next === lifetime) return;
@@ -312,6 +328,8 @@ function connectRoom(code) {
     code ? "Joining room" : "Opening room",
     " <p>Connecting through the HTTPS relay…</p>",
   );
+  const receiver = historyReceiver();
+  let receivedRevision = 0;
   const session = room(code, {
     ready(key) {
       lobby(
@@ -346,9 +364,22 @@ function connectRoom(code) {
     },
     message(msg) {
       if (link !== session) return;
-      if (msg.type === "state" && !session.host) {
-        if (!Number.isSafeInteger(msg.rev) || msg.rev <= revision) return;
+      if (msg.type === "match-history" && !session.host) {
+        const record = receiver.accept(msg);
+        if (record) {
+          histories.add(record);
+          refreshMatchLogButton(record.id);
+        }
+      } else if (msg.type === "state" && !session.host) {
+        if (!Number.isSafeInteger(msg.rev) || msg.rev <= receivedRevision)
+          return;
         const next = readView(msg.view);
+        receivedRevision = msg.rev;
+        receiver.expect(next, msg.historyParts);
+        next.historyIncoming =
+          next.phase === "end" &&
+          Number.isSafeInteger(msg.historyParts) &&
+          msg.historyParts > 0;
         enqueue(async () => {
           if (msg.rev <= revision) return;
           revision = msg.rev;
@@ -399,7 +430,21 @@ function enqueue(work) {
 }
 function publishState(start) {
   const view = guestView(match);
-  link.send({ type: "state", rev: ++revision, start, view });
+  const packets =
+    match.phase === "end" && match.sentHistory !== match.matchId
+      ? historyPackets(match.history)
+      : [];
+  link.send({
+    type: "state",
+    rev: ++revision,
+    start,
+    view,
+    historyParts: packets.length,
+  });
+  if (packets.length) {
+    match.sentHistory = match.matchId;
+    for (const packet of packets) link.send(packet);
+  }
 }
 window.addEventListener("pagehide", () => {
   if (link) disconnect();
@@ -442,11 +487,13 @@ function menu() {
     '</nav><nav class="utilities" aria-label="Game utilities">' +
     btn("help", "How to play") +
     btn("lifetime", "Statistics") +
+    btn("match-history", "Match History") +
     btn("settings", "Settings") +
     "</nav></section>";
 }
 
 function lifetimePage() {
+  const records = histories.list();
   if (statsSaved) lifetime = loadLifetime(statsStorage);
   const report = lifetimeReport(lifetime);
   const percent = (a, b) => (b ? Math.round((100 * a) / b) + "%" : "—");
@@ -509,6 +556,7 @@ function lifetimePage() {
     percent(totals.wins, totals.wins + totals.losses) +
     "</b></div></div>" +
     '<div class="stats-actions">' +
+    btn("match-history", "Match History") +
     btn("export-stats", "Export JSON") +
     btn("copy-stats", "Copy report") +
     btn("reset-stats", "Reset statistics") +
@@ -523,9 +571,68 @@ function lifetimePage() {
     (statsSaved
       ? "Saved on this browser only. No account or upload."
       : "Local storage is unavailable. These records may be lost on reload; export them first.") +
-    "</p></section>";
+    "</p>" +
+    detailedMarkup(records) +
+    "</section>";
+  paintWinChart(main, records);
   window.scrollTo(0, 0);
   focusPanel();
+}
+function openHistory() {
+  main.innerHTML =
+    '<section class="panel terminal match-history"><div class="row panel-nav"><small class="terminal-label">Records / Local</small>' +
+    btn("lifetime", "Statistics") +
+    btn("cancel", "Main menu") +
+    "</div><h2>Match History</h2>" +
+    "<p>" +
+    historyNotice(histories.temporary()) +
+    '</p><div id="history-list"></div><div class="stats-actions">' +
+    btn("export-history", "Export JSON") +
+    btn("clear-history", "Delete all history", "danger-action") +
+    "</div></section>";
+  const list = $("#history-list");
+  list.onchange = (event) => {
+    const key = event.target.id.replace("history-", "");
+    if (!Object.hasOwn(historyFilters, key)) return;
+    historyFilters[key] = event.target.value;
+    paintHistory();
+    $("#history-" + key).focus();
+  };
+  paintHistory();
+  window.scrollTo(0, 0);
+  focusPanel();
+}
+function paintHistory() {
+  const records = histories.list();
+  $("#history-list").innerHTML = historyList(records, historyFilters);
+  main.querySelector('[data-op="export-history"]').disabled = !records.length;
+  main.querySelector('[data-op="clear-history"]').disabled = !records.length;
+  main.querySelector(".match-history > p").textContent = historyNotice(
+    histories.temporary(),
+  );
+}
+function refreshMatchLogButton(id) {
+  const button = main.querySelector('[data-op="review-match"]');
+  if (
+    game?.phase === "end" &&
+    game.matchId === id &&
+    button?.dataset.id === id
+  ) {
+    button.disabled = false;
+    main.querySelector(".log-transfer")?.remove();
+  }
+}
+function downloadJson(filename, data) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 function focusPanel() {
   const heading = main.querySelector("h2, h1");
@@ -852,6 +959,7 @@ function entry(op) {
 }
 function restart() {
   start(match);
+  beginHistory(match);
   if (link?.host) publishState(true);
   match.covered = match.shared;
   game = null;
@@ -1049,6 +1157,8 @@ function draw(g) {
       .join("") +
     "</div>";
   const won = g.turn === g.you;
+  const hasHistory =
+    end && histories.list().some((record) => record.id === g.matchId);
   const title = end
     ? g.shared
       ? g.winner + " wins"
@@ -1085,8 +1195,22 @@ function draw(g) {
         (link && !link.host
           ? '<p role="status">Waiting for the host to start a rematch.</p>'
           : btn("reset", "Rematch", "hot")) +
+        btn(
+          "review-match",
+          "Match Log",
+          "log-action",
+          g.matchId ?? "",
+          !hasHistory,
+        ) +
         btn("leave", "Main menu") +
         "</div>" +
+        (!hasHistory
+          ? '<p class="log-transfer" role="status">' +
+            (g.historyIncoming
+              ? "Receiving the match log…"
+              : "A detailed log is unavailable for this match.") +
+            "</p>"
+          : "") +
         itemSummary(g)
       : turnPanel(g, me, turn, btn)) +
     "</section>";
@@ -1113,20 +1237,47 @@ document.onclick = async (e) => {
     return;
   }
   if (op === "lifetime") return lifetimePage();
-  if (op === "export-stats") {
-    const report = JSON.stringify(lifetimeReport(lifetime), null, 2);
-    const url = URL.createObjectURL(
-      new Blob([report], { type: "application/json" }),
+  if (op === "match-history") return openHistory();
+  if (op === "review-match") {
+    const record = histories.list().find((r) => r.id === id);
+    if (!record) return;
+    popup(
+      "Match Log",
+      '<div class="completed-log">' +
+        matchLogMarkup(record, histories.temporary(id)) +
+        "</div>",
     );
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "dead-relay-lifetime-statistics.json";
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    bindMatchLog(modal, record);
     return;
   }
+  if (op === "export-history")
+    return downloadJson("dead-relay-match-history.json", {
+      version: 1,
+      matches: histories.list(),
+    });
+  if (op === "delete-match" || op === "clear-history") {
+    if (
+      !confirm(
+        op === "delete-match"
+          ? "Delete this match from history?"
+          : "Delete all detailed match history? Lifetime totals will be kept.",
+      )
+    )
+      return;
+    const ok = op === "delete-match" ? histories.remove(id) : histories.clear();
+    if (!ok)
+      return toast(
+        "Could not delete saved history. Browser storage is unavailable.",
+      );
+    paintHistory();
+    focusPanel();
+    return;
+  }
+  if (op === "export-stats")
+    return downloadJson(
+      "dead-relay-lifetime-statistics.json",
+      lifetimeReport(lifetime),
+    );
   if (op === "copy-stats") {
     const report = JSON.stringify(lifetimeReport(lifetime), null, 2);
     try {
@@ -1147,7 +1298,7 @@ document.onclick = async (e) => {
   if (op === "reset-stats") {
     if (
       !confirm(
-        "Reset all lifetime statistics on this browser? This cannot be undone.",
+        "Reset lifetime totals on this browser? Detailed match history will be kept.",
       )
     )
       return;
