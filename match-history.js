@@ -1,3 +1,4 @@
+import { queueCapacity } from "./intel.js?v=item-engine";
 import { missionById } from "./campaign-data.js?v=campaign1";
 import { validEnvironment } from "./environments.js?v=env1";
 import { opponentId, validOpponent } from "./opponents.js?v=robots1";
@@ -17,6 +18,10 @@ export const historyItems = [
   "Amplifier",
   "Repair Pack",
   "Unstable Battery",
+  "Equilibrium",
+  "Generator",
+  "Spectrum",
+  "Delay",
 ];
 const difficulties = ["Easy", "Medium", "Hard"];
 const modes = ["solo", "online", "shared"];
@@ -101,6 +106,10 @@ export function captureAction(r, actor, action, target, apply, now = Date.now) {
     Object.assign(row, { kind: "item", item: action });
     if (action === "Discard") row.discarded = r.last === "Surge";
     if (action === "Steal") row.target = seat(target);
+    if (action === "Generator" || action === "Equilibrium") {
+      row.total = r.pulses.length;
+      row.surges = r.pulses.filter(Boolean).length;
+    }
   }
   const endsTurn = action === "Route" || r.phase === "end";
   if (endsTurn && r.phase === "play") row.next = seat(r.turn);
@@ -230,6 +239,8 @@ export function validHistory(record) {
     } else if (e.kind === "item") {
       if (
         !historyItems.includes(e.item) ||
+        ((e.item === "Generator" || e.item === "Equilibrium") &&
+          (!int(e.total, 2, queueCapacity) || !int(e.surges, 1, e.total - 1))) ||
         (e.item === "Discard" && typeof e.discarded !== "boolean") ||
         (e.item === "Steal" &&
           (!validSeat(e.target) || e.target === e.actor)) ||

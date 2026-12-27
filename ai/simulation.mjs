@@ -90,6 +90,7 @@ export function simulateMatch(
   const decisionRandom = [rng(seed ^ 0x237dc96b), rng(seed ^ 0x14a6c795)];
   const match = {
     ...settings,
+    ...(scenario?.campaign ? { campaign: scenario.campaign } : {}),
     itemLimit:
       settings.itemLimit === "unlimited" ? Infinity : settings.itemLimit,
     players: [
@@ -182,6 +183,7 @@ export function simulateMatch(
     turns,
     rounds: match.round,
     items,
+    dealt: Object.fromEntries(historyItems.map((name) => [name, match.stats[name].dealt])),
     times,
     invalid,
     rejectedProbes,

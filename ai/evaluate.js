@@ -1,9 +1,9 @@
-import { itemOutcomes, legalActions, routes } from "./actions.js?v=ai2";
+import { itemOutcomes, legalActions, routes } from "./actions.js?v=item-engine";
 import {
   afterPulse,
   pulseOutcomes,
   rawSurgeChance,
-} from "./probability.js?v=ai2";
+} from "./probability.js?v=item-engine";
 import { difficultyConfig } from "./difficulty.js?v=ai2";
 import { personalityConfig } from "./personality.js?v=ai2";
 
@@ -19,6 +19,9 @@ export function observe(match, player) {
     total: match.pulses.length,
     surges: match.pulses.filter(Boolean).length,
     peek: player.peek,
+    ...(player.clues?.length
+      ? { clues: player.clues.map((clue) => [...clue]) }
+      : {}),
     hp: player.hp,
     max: match.max,
     rivalHp: rival.hp,
@@ -51,6 +54,10 @@ const itemValue = {
   Amplifier: 0.31,
   "Repair Pack": 0.47,
   "Unstable Battery": 0.34,
+  Equilibrium: 0.21,
+  Generator: 0.17,
+  Spectrum: 0.16,
+  Delay: 0.12,
 };
 function board(state, policy, personality) {
   if (!state.hp) return -24 - state.max;

@@ -1,5 +1,5 @@
-import { blend } from "./item-cues.js?v=items2";
-import { itemPose, itemSignals } from "./item-kinetics.js?v=items2";
+import { blend } from "./item-cues.js?v=item-engine";
+import { itemPose, itemSignals } from "./item-kinetics.js?v=item-engine";
 
 export const itemIcon = (name) =>
   "./assets/" + name.toLowerCase().replaceAll(" ", "-") + ".png";

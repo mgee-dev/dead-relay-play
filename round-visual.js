@@ -3,7 +3,7 @@ import {
   roundDurations,
   roundFrame,
 } from "./round-cues.js?v=rounds1";
-import { roundCanvas } from "./round-canvas.js?v=rounds1";
+import { roundCanvas } from "./round-canvas.js?v=item-engine";
 
 export function roundVisual(layer, scene, cue, options, events) {
   const { signal, speed = 1 } = events;

@@ -6,6 +6,8 @@ import { loadPresets as loadEnvironmentPresets, savePresets as saveEnvironmentPr
 import { roundCue, roundFrame, replayRound } from "./round-cues.js";
 import { createRoundScene } from "./round-scene.js";
 import { Group, PointLight } from "./three/three.module.min.js";
+import { itemModel } from "./scene.js";
+import { queueCapacity, spectrumOutcomes } from "./intel.js";
 import { createItemScene } from "./item-scene.js";
 import { itemCues, itemFrame, receivedItem, remainingItems } from "./item-cues.js";
 import { itemPose, itemSignals } from "./item-kinetics.js";
@@ -540,7 +542,7 @@ test("old saved presets load with balanced distribution", async () => {
 
 
 test("weighted refills preserve the battery roll and inventory constraints", () => {
-  const expected = { Spyglass: 14, Discard: 12, Jammer: 11, Inverter: 12, Steal: 12, Shield: 9, Amplifier: 12, "Repair Pack": 13 };
+  const expected = { Spyglass: 11, Discard: 10, Jammer: 9, Inverter: 9, Steal: 10, Shield: 8, Amplifier: 10, "Repair Pack": 10, Equilibrium: 5, Generator: 3, Spectrum: 6, Delay: 4 };
   const counts = {};
   for (let i = 0; i < 285; i++) {
     const item = drawItem(n => { assert.ok(n === 20 || n === 285); return n === 20 ? 1 : i; });
@@ -550,7 +552,7 @@ test("weighted refills preserve the battery roll and inventory constraints", () 
   assert.equal(drawItem(() => 0), "Unstable Battery");
   let size;
   drawItem(n => { size = n; return 0; }, ["Shield", "Unstable Battery"], ["Spyglass"], []);
-  assert.equal(size, 285 - 18 - 14);
+  assert.equal(size, 285 - 16 - 11);
   for (let i = 0; i < 1; i++) {
     const item = drawItem(n => n - 1, ["Shield", "Shield", "Unstable Battery"], [], ["Repair Pack"], 1);
     assert.ok(!["Shield", "Unstable Battery", "Repair Pack"].includes(item));
@@ -1484,7 +1486,8 @@ test("seat-swapped benchmarks account for each result and separate the difficult
   assert.equal(pairings("round-robin").length, 105);
   assert.equal(pairings("baseline").length, 15);
   assert.throws(() => settingsFor("quick", { max: 0 }));
-  const args = { pairs: 65, seed: 85579, settings };
+  // Use enough seat-swapped games to measure difficulty with the wider refill pool.
+  const args = { pairs: 260, seed: 85579, settings };
   let mediumWins = 0,
     hardWins = 0;
   for (let index = 0; index < variants.length; index += 3) {
@@ -1501,7 +1504,7 @@ test("seat-swapped benchmarks account for each result and separate the difficult
       );
       assert.equal(result.startWins + result.followWins, result.wins);
       assert.ok(result.averageActions >= result.averageTurns);
-      assert.equal(Object.keys(result.items[0]).length, 9);
+      assert.equal(Object.keys(result.items[0]).length, historyItems.length);
     }
     mediumWins += a.winRate;
     hardWins += b.winRate;
@@ -2053,4 +2056,166 @@ test("campaign stars only reward completed objectives and leave ordinary statist
   assert.equal(detailedStats([record]).count,0);
   const lifetime=emptyLifetime();
   assert.equal(recordLifetime(lifetime,r,"one"),lifetime);
+});
+
+test("Equilibrium balances odd and even queues and clears scans without refilling", () => {
+  for (const [size, choice, expected] of [[1, 1, null], [2, 0, 1], [5, 0, 2], [5, 1, 3], [10, 1, 5]]) {
+    const state = match(["Equilibrium"], Array(size).fill(true));
+    state.players[0].peek = true;
+    state.players[0].clues = [[1, 1]];
+    const used = act(state, state.players[0], "Equilibrium", "two", (n) => choice % n);
+    assert.equal(used, expected !== null);
+    assert.equal(state.pulses.length, size);
+    assert.equal(state.round, 1);
+    if (used) {
+      assert.equal(state.pulses.filter(Boolean).length, expected);
+      assert.equal(state.players[0].peek, null);
+      assert.deepEqual(state.players[0].clues, []);
+    }
+  }
+});
+
+test("Generator inserts distinct positions, preserves order and enforces capacity", () => {
+  const original = [true, false, false, true, false, true, true, false];
+  const state = match(["Generator", "Delay"], [...original]);
+  state.players[0].peek = false;
+  const choices = [2, 5];
+  assert.equal(act(state, state.players[0], "Generator", "two", () => choices.shift()), true);
+  assert.equal(state.pulses.length, queueCapacity);
+  assert.equal(state.pulses[2], false);
+  assert.equal(state.pulses[6], true);
+  assert.deepEqual(state.pulses.filter((_, index) => index !== 2 && index !== 6), original);
+  assert.equal(state.players[0].peek, null);
+  assert.equal(play(state, "Delay"), true);
+  assert.equal(state.round, 1);
+  assert.equal(state.turn, "one");
+  assert.equal(play(match(["Generator"], Array(9).fill(false)), "Generator"), false);
+
+  const paired = match(["Equilibrium", "Generator", "Amplifier"], [true, true]);
+  assert.equal(play(paired, "Equilibrium"), true);
+  assert.equal(play(paired, "Generator"), true);
+  assert.equal(play(paired, "Amplifier"), true);
+  assert.equal(paired.pulses.filter(Boolean).length, 2);
+});
+
+test("Spectrum and Delay preserve private evidence by position through Spyglass and Discard", () => {
+  const current = [true, false, false, true, true];
+  const state = match(["Spectrum", "Spyglass", "Delay", "Discard"], [...current]);
+  state.itemLimit = Infinity;
+  const host = state.players[0];
+  assert.equal(play(state, "Spectrum"), true);
+  assert.deepEqual(host.clues, [[7, 2]]);
+  assert.equal(play(state, "Spyglass"), true);
+  assert.equal(play(state, "Delay"), true);
+  assert.deepEqual(state.pulses, [true, true, false, false, true]);
+  assert.equal(host.peek, null);
+  assert.deepEqual(host.clues, [[19, 2], [16, 1]]);
+  assert.equal(rawSurgeChance(observe(state, host)), 0.5);
+  assert.equal(play(state, "Discard"), true);
+  assert.equal(host.peek, false);
+  assert.deepEqual(host.clues, [[9, 1], [8, 1]]);
+  assert.equal(play(state, "Route", "one"), true);
+  assert.deepEqual(host.clues, []);
+
+  for (const pulses of [[true, false], [true, false, true], [true, true, true, true]]) {
+    assert.equal(play(match(["Spectrum"], pulses), "Spectrum"), false);
+  }
+  const replaced = match(["Spyglass", "Spectrum", "Equilibrium"], current);
+  assert.equal(play(replaced, "Spyglass"), true);
+  assert.equal(play(replaced, "Spectrum"), true);
+  assert.equal(play(replaced, "Equilibrium"), true);
+  assert.deepEqual(replaced.players[0].clues, []);
+
+  for (const before of ["Inverter", "Amplifier", "Jammer"]) {
+    const restrained = match([before, "Delay", "Generator", "Equilibrium"], [...current]);
+    assert.equal(play(restrained, before), true);
+    for (const after of ["Delay", "Generator", "Equilibrium"]) assert.equal(play(restrained, after), false);
+  }
+});
+
+test("private Spectrum stays with its owner and public changes survive guest and replay reconstruction", () => {
+  const state = match(["Generator"], [false, true, false, true, false]);
+  state.online = true;
+  state.turn = "two";
+  beginHistory(state, 10);
+  const [host, guest] = state.players;
+  guest.hand = ["Spectrum", "Delay", "Generator"];
+  assert.equal(act(state, guest, "Spectrum", "one"), true);
+  assert.deepEqual(readView(guestView(state)).clues, [[7, 1]]);
+  assert.equal(act(state, guest, "Delay", "one"), true);
+  assert.deepEqual(readView(guestView(state)).clues, [[19, 1]]);
+  assert.equal(act(state, guest, "Generator", "one", () => 0), true);
+  const view = readView(guestView(state));
+  assert.deepEqual(view.clues, []);
+  assert.equal(view.total, 7);
+  assert.equal(view.bad, 3);
+  assert.equal("pulses" in guestView(state), false);
+  assert.equal(act(state, guest, "Route", "one"), true);
+  host.hand = ["Spectrum"];
+  assert.equal(play(state, "Spectrum"), true);
+  assert.equal("clues" in guestView(state), false);
+  assert.equal(guestView(state).peek, null);
+  assert.ok(state.history.events.every((event) => !("clues" in event) && !("peek" in event)));
+  const frames = buildReplay(state.history).frames;
+  assert.equal(frames.find((frame) => frame.event?.item === "Generator").total, 7);
+  assert.equal(frames.find((frame) => frame.event?.item === "Generator").surges, 3);
+  assert.equal(frames.at(-1).total, 6);
+  assert.deepEqual(readView({ ...guestView(state), turn: "two", clues: [[1024, 2]] }).clues, []);
+});
+
+test("AI uses legitimate Spectrum probabilities and can redirect a known Clear with Delay", () => {
+  const state = match(["Delay", "Spectrum"], [true, true, false]);
+  state.players[1].hp = 1;
+  const host = state.players[0];
+  host.peek = false;
+  state.difficulty = "Hard";
+  state.opponent = "echo";
+  assert.deepEqual(decide(observe(state, host), () => 0), { name: "Delay", target: null });
+
+  const a = match(["Spectrum", "Spyglass"], [true, false, true, false, false]);
+  const b = match(["Spectrum", "Spyglass"], [false, true, false, true, false]);
+  for (const r of [a, b]) {
+    r.players[0].clues = [[7, 1]];
+    r.difficulty = "Hard";
+  }
+  assert.deepEqual(observe(a, a.players[0]), observe(b, b.players[0]));
+  const view = observe(a, a.players[0]);
+  assert.equal(rawSurgeChance(view), 1 / 3);
+  assert.equal(spectrumOutcomes(view).length, 1);
+  assert.ok(!legalActions(view, { items: 3 }).some(({ name }) => name === "Spectrum"));
+  assert.equal(itemOutcomes(view, "Spyglass").find(({ next }) => next.peek).weight, 1 / 3);
+});
+
+test("campaign refills keep the original pool while all new models reset repeated transforms", () => {
+  for (const mission of missions) {
+    const state = match([], [true]);
+    const initial = { campaign: { chapter: mission.chapter, mission: mission.id }, refill: 4 };
+    Object.assign(state, initial);
+    state.players[0].hand = [];
+    state.players[1].hand = [];
+    assert.equal(act(state, state.players[0], "Route", "two", (n) => n - 1), true);
+    assert.ok(state.players.every((player) => player.hand.every((name) => historyItems.indexOf(name) < 9)));
+  }
+  const hub = new Group();
+  const names = ["Equilibrium", "Generator", "Spectrum", "Delay"];
+  const models = Object.fromEntries(names.map((name) => [name, itemModel(name)]));
+  for (const [name, model] of Object.entries(models)) model.name = name;
+  const scene = createItemScene(hub, models, new PointLight());
+  const transforms = (model) => model.children.map((part) =>
+    [part.position.toArray(), part.rotation.toArray(), part.scale.toArray()],
+  );
+  for (const name of names) {
+    assert.ok(models[name].children.length >= 6);
+    const original = transforms(models[name].clone());
+    for (let i = 0; i < 60; i++) {
+      const frame = itemFrame({ name, near: i % 2 === 0 }, 0.58, {});
+      scene.draw(frame, ["Low", "High", "Ultra"][i % 3]);
+      const animated = hub.getObjectByName(name);
+      assert.notDeepEqual(transforms(animated), original);
+      if (i % 2) scene.draw(itemFrame({ name, near: false }, 1, {}), "High");
+      scene.reset();
+      assert.equal(animated.visible, false);
+      assert.deepEqual(transforms(animated), original);
+    }
+  }
 });

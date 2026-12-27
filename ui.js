@@ -1,9 +1,10 @@
+import { clueText, spectrumMask } from "./intel.js?v=item-engine";
 import { chapters, chapterById, missionById } from "./campaign-data.js?v=campaign1";
 import { campaignStore, evaluateMission, nextMission, validateCampaign, unlocked } from "./campaign-progress.js?v=campaign1";
 import { campaignMarkup, campaignResultMarkup, missionObjectives } from "./campaign-view.js?v=campaign1";
 import { environments, environmentId, rerollEnvironment } from "./environments.js?v=env1";
 import { roundCue } from "./round-cues.js?v=env1";
-import { roundVisual } from "./round-visual.js?v=env1";
+import { roundVisual } from "./round-visual.js?v=item-engine";
 import { graphicsPresets, graphicsQuality } from "./graphics-quality.js?v=graphics2";
 import { opponents, selectOpponent, opponentName, rerollOpponent } from "./opponents.js?v=ai2";
 import {
@@ -11,7 +12,7 @@ import {
   historyStore,
   historyPackets,
   historyReceiver,
-} from "./match-history.js?v=campaign1";
+} from "./match-history.js?v=item-engine";
 import {
   historyList,
   historyNotice,
@@ -19,14 +20,14 @@ import {
   bindMatchLog,
   detailedMarkup,
   paintWinChart,
-} from "./history-view.js?v=campaign1";
-import { room, guestView, readView, validCode } from "./online.js?v=campaign1";
+} from "./history-view.js?v=item-engine";
+import { room, guestView, readView, validCode } from "./online.js?v=item-engine";
 import { createMotion } from "./motion.js?v=env1-shutters";
-import { mountReplay } from "./replay-view.js?v=campaign1";
-import { itemVisual } from "./item-visual.js?v=items2";
-import { receivedItem } from "./item-cues.js?v=items2";
-import { start, act, bot } from "./game.js?v=campaign1";
-import { help, turnPanel } from "./turn.js?v=campaign1";
+import { mountReplay } from "./replay-view.js?v=item-engine";
+import { itemVisual } from "./item-visual.js?v=item-engine";
+import { receivedItem } from "./item-cues.js?v=item-engine";
+import { start, act, bot } from "./game.js?v=item-engine";
+import { help, turnPanel } from "./turn.js?v=item-engine";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, sound, pulseSound } from "./audio.js?v=replay1";
 import {
@@ -35,7 +36,7 @@ import {
   saveLifetime,
   recordLifetime,
   lifetimeReport,
-} from "./lifetime.js?v=campaign1";
+} from "./lifetime.js?v=item-engine";
 import {
   maxPresets,
   presetFields,
@@ -159,7 +160,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=env1-shutters")
+  import("./scene.js?v=item-engine")
     .then((m) => {
       if (o["Compatibility mode"] || $("#scene").classList.contains("motion")) return;
       scene = m.create(o);
@@ -230,7 +231,11 @@ async function showItem(item) {
     typeof peek === "boolean"
       ? "Scan · " + (peek ? "Surge" : "Clear")
       : null;
+  const spectrum = near && !current.covered && item.name === "Spectrum"
+    ? (guest ? current.clues : actor.clues)?.find(([mask]) => mask === spectrumMask)
+    : null;
   const detail = [
+    spectrum ? clueText(spectrum, guest ? current.total : current.pulses.length) : null,
     item.name === "Discard" && current.last
       ? "Discarded " + current.last
       : null,
@@ -1360,6 +1365,7 @@ function matchView(r) {
         you: me.id,
         hand: r.covered ? [] : me.hand.slice(),
         peek: r.covered ? null : me.peek,
+        clues: r.covered || r.turn !== me.id ? [] : me.clues,
         log: r.log.slice(),
         players: r.players.map((x) => ({
           id: x.id,
@@ -1810,7 +1816,7 @@ document.onclick = async (e) => {
   if (op === "help")
     return popup(
       "How to play",
-      "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. Balanced uses roughly equal counts; Variable favours roughly equal, one-third and two-thirds splits while allowing other mixed compositions. Both types are present at the start. With two pulses, the split is always one of each. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Jammer can pair with one Shield, Inverter, Repair Pack or Unstable Battery in either order. Choose one repair type. Discard before modifying a pulse to scan its replacement. Inverter hides the result until routing.</p>" +
+      "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. Balanced uses roughly equal counts; Variable favours roughly equal, one-third and two-thirds splits while allowing other mixed compositions. Both types are present at the start. With two pulses, the split is always one of each. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Jammer can pair with one Shield, Inverter, Repair Pack or Unstable Battery in either order. Choose one repair type. Reshape the queue before using Inverter or Amplifier. Equilibrium and Generator clear scans. Delay moves any private clues with the pulse positions. Inverter hides the next result until routing.</p>" +
         Object.entries(help)
           .map(
             ([a, v]) =>

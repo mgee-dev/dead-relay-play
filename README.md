@@ -47,3 +47,5 @@ See the [round transition guide](docs/round-transitions.md) for settings, captur
 See the [Environment Engine guide](docs/environment-engine.md) for selection, compatibility rendering, and room benchmarks.
 
 See the [campaign guide](docs/campaign-engine.md) for chapter progression, local saves, captures and balance measurements.
+
+[Item Engine 2.0 probabilities, balance and screenshots](docs/item-engine.md)

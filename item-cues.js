@@ -8,6 +8,10 @@ export const itemCues = {
   Jammer: { ms: 760, commit: 0.59, color: 0xe6a366 },
   "Repair Pack": { ms: 860, commit: 0.7, color: 0x92e4b6 },
   "Unstable Battery": { ms: 1070, commit: 0.67, color: 0xecc38c },
+  Equilibrium: { ms: 960, commit: 0.66, color: 0xb1cca1 },
+  Generator: { ms: 940, commit: 0.67, color: 0xefc078 },
+  Spectrum: { ms: 890, commit: 0.68, color: 0x79c7dc },
+  Delay: { ms: 870, commit: 0.64, color: 0xdf9d78 },
   Steal: { ms: 870, commit: 0.73, color: 0xafd1c9 },
 };
 

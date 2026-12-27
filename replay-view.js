@@ -1,18 +1,18 @@
 import { missionById } from "./campaign-data.js?v=campaign1";
 import { environmentId } from "./environments.js?v=env1";
 import { replayRound } from "./round-cues.js?v=env1";
-import { roundVisual } from "./round-visual.js?v=env1";
+import { roundVisual } from "./round-visual.js?v=item-engine";
 import { opponentId } from "./opponents.js?v=robots1";
 import {
   buildReplay,
   replayController,
   replaySeats,
   replaySpeeds,
-} from "./replay.js?v=items2";
-import { eventText } from "./history-view.js?v=campaign1";
+} from "./replay.js?v=item-engine";
+import { eventText } from "./history-view.js?v=item-engine";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, pulseSound, sound } from "./audio.js?v=replay1";
-import { itemVisual } from "./item-visual.js?v=items2";
+import { itemVisual } from "./item-visual.js?v=item-engine";
 
 function wait(ms, signal) {
   return new Promise((resolve) => {
@@ -166,7 +166,8 @@ export function mountReplay(
     }
     const [kind, title] = marker(event);
     find(".replay-position").textContent =
-      "Round " + frame.round + " · Turn " + frame.turn;
+      "Round " + frame.round + " · Turn " + frame.turn +
+      " · " + (frame.total - frame.surges) + " Clear / " + frame.surges + " Surge";
     const heading = find("#replay-event"),
       detail = find("#replay-detail"),
       combo = find("#replay-combo");

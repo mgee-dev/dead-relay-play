@@ -15,6 +15,8 @@ export function buildReplay(record) {
     inverted: false,
     skip: false,
     winner: null,
+    total: record.events[0].total,
+    surges: record.events[0].surges,
   };
   const frames = [initial];
   const rounds = [0];
@@ -35,15 +37,29 @@ export function buildReplay(record) {
       frame.mult = 1;
       frame.inverted = false;
       frame.skip = false;
-      if (event.kind === "round") rounds.push(frames.length);
+      if (event.kind === "round") {
+        frame.total = event.total;
+        frame.surges = event.surges;
+        rounds.push(frames.length);
+      }
     } else if (event.kind === "item") {
       frame.combo = [...last.combo, event.item];
+      if (event.item === "Equilibrium" || event.item === "Generator") {
+        frame.total = event.total;
+        frame.surges = event.surges;
+      }
+      if (event.item === "Discard") {
+        frame.total--;
+        frame.surges -= Number(event.discarded);
+      }
       if (event.item === "Shield") frame.shields[event.actor] = true;
       if (event.item === "Jammer") frame.skip = true;
       if (event.item === "Amplifier") frame.mult = 2;
       if (event.item === "Inverter") frame.inverted = true;
       actions.push(frames.length);
     } else if (event.kind === "pulse") {
+      frame.total--;
+      frame.surges -= Number(event.surge !== last.inverted);
       if (event.blocked) frame.shields[event.target] = false;
       frame.mult = 1;
       frame.inverted = false;

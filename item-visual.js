@@ -1,5 +1,5 @@
-import { itemCues, itemFrame } from "./item-cues.js?v=items2";
-import { itemCanvas } from "./item-canvas.js?v=items2";
+import { itemCues, itemFrame } from "./item-cues.js?v=item-engine";
+import { itemCanvas } from "./item-canvas.js?v=item-engine";
 
 export function itemVisual(layer, scene, cue, outcome, options, events) {
   const { signal, speed = 1 } = events;

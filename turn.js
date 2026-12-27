@@ -1,4 +1,9 @@
-import { canChain } from "./game.js?v=campaign1";
+import { allowsItem, canChain } from "./rules.js?v=item-engine";
+import {
+  clueText,
+  privateChance,
+  queueCapacity,
+} from "./intel.js?v=item-engine";
 const items = {
   "Repair Pack": [
     "Restore 1 power",
@@ -32,6 +37,22 @@ const items = {
     "Swap Clear and Surge on the next pulse. Flip before amplifying.",
     "M3 8h18l-5-5 M21 16H3l5 5",
   ],
+  Equilibrium: [
+    "Rebalance and shuffle 2+ pulses. Either type can get the odd pulse. Clears scans.",
+    "M12 3v17M6 20h12M3 8h18M5 8l-3 7h6zM19 8l-3 7h6z",
+  ],
+  Generator: [
+    "Insert one Clear and one Surge at hidden positions. Capacity 10. Clears scans.",
+    "M4 4h16v16H4zM9 8v8m-4-4h8m3 0h3",
+  ],
+  Spectrum: [
+    "Privately count Clear and Surge in the next three. Their order stays hidden.",
+    "M3 7h18v10H3zM7 10v4m5-4v4m5-4v4",
+  ],
+  Delay: [
+    "Move the next pulse to the back. Requires 2+ pulses.",
+    "M20 10a8 8 0 1 0-1 7m1-13v6h-6M12 8v5l3 2",
+  ],
   Steal: [
     "Take a random item from a rival. You can use it this turn if eligible.",
     "M9 3h12v14h-5 M3 7h12v14H3z M6 14h6m-3-3v6",
@@ -43,9 +64,18 @@ export const help = Object.fromEntries(
 
 export function turnPanel(g, me, turn, btn) {
   const rivals = g.players.filter((p) => p.hp && p !== me);
-  const known = g.inverted
-    ? null
-    : (g.peek ?? (g.bad === 0 ? false : g.bad === g.total ? true : null));
+  const grid = {
+    peek: g.peek,
+    clues: g.clues,
+    total: g.total,
+    surges: g.bad,
+    hp: me.hp,
+    max: g.max,
+    shield: me.shield,
+    rivalCount: rivals.reduce((sum, player) => sum + player.count, 0),
+  };
+  const risk = privateChance(grid);
+  const known = g.inverted || (risk !== 0 && risk !== 1) ? null : risk === 1;
   const loss = g.mult;
   let html =
     '<div class="odds" aria-label="Pulses remaining"><div><b>' +
@@ -70,7 +100,9 @@ export function turnPanel(g, me, turn, btn) {
         ? g.used.includes("Discard")
           ? "Discard confirmed"
           : "Spyglass confirmed"
-        : "Next pulse confirmed";
+        : g.clues?.length
+          ? "Scan inference"
+          : "Next pulse confirmed";
     html +=
       '<div class="hint pulse-confirmed ' +
       (known ? "confirmed-surge" : "confirmed-clear") +
@@ -85,12 +117,19 @@ export function turnPanel(g, me, turn, btn) {
   } else {
     const title = g.inverted
       ? "Next pulse hidden"
-      : Math.round((g.bad / g.total) * 100) + "% surge chance";
+      : Math.round(risk * 100) + "% surge chance";
     html +=
       '<div class="hint unknown" role="status"><span class="confirmed-source">Unconfirmed</span><strong>' +
       title +
       "</strong></div>";
   }
+  if (g.clues?.length && !g.inverted)
+    html +=
+      '<div class="hint" aria-label="Private scans">' +
+      g.clues
+        .map((clue) => "<div>" + clueText(clue, g.total) + "</div>")
+        .join("") +
+      "</div>";
   if (g.used.includes("Jammer") && g.used.length === 2)
     html += '<strong class="boost">Jammer paired · Item use complete</strong>';
   else if (g.used.length >= g.itemLimit && g.hand.length)
@@ -108,21 +147,29 @@ export function turnPanel(g, me, turn, btn) {
     for (const a of new Set(g.hand)) {
       const [desc, path] = items[a];
       const count = g.hand.filter((x) => x === a).length;
-      const blocked = !canChain(g, g.peek, a)
-        ? g.used.includes(a)
-          ? "Already used this turn"
-          : g.used.length >= g.itemLimit
-            ? "Item limit reached"
-            : "Unavailable with current items"
-        : (a === "Repair Pack" || a === "Unstable Battery") && me.hp === g.max
-          ? "Grid at full power"
-          : a === "Steal" && !rivals.some((x) => x.count)
-            ? "No rival has an item"
-            : a === "Shield" && me.shield
-              ? "Already protected"
-              : a === "Discard" && g.total < 2
-                ? "Only one pulse left"
-                : "";
+      const blocked = allowsItem(g, grid, a)
+        ? ""
+        : !canChain(g, g.peek, a)
+          ? g.used.includes(a)
+            ? "Already used this turn"
+            : g.used.length >= g.itemLimit
+              ? "Item limit reached"
+              : "Unavailable with current items"
+          : (a === "Repair Pack" || a === "Unstable Battery") && me.hp === g.max
+            ? "Grid at full power"
+            : a === "Steal" && !rivals.some((x) => x.count)
+              ? "No rival has an item"
+              : a === "Shield" && me.shield
+                ? "Already protected"
+                : a === "Generator"
+                  ? "Queue capacity " +
+                    queueCapacity +
+                    " · needs two free slots"
+                  : a === "Spectrum"
+                    ? g.total < 3
+                      ? "Needs at least three pulses"
+                      : "Next three counts already known"
+                    : "Needs at least two pulses";
       html += btn(
         a === "Steal" ? "pick" : "play",
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +

@@ -1,3 +1,5 @@
+import { queueCapacity, spectrumOutcomes } from "./intel.js?v=item-engine";
+
 const jamPairs = ["Inverter", "Shield", "Repair Pack", "Unstable Battery"];
 export function canChain(r, peek, action) {
   const used = r.used;
@@ -14,7 +16,9 @@ export function canChain(r, peek, action) {
   if (action === "Unstable Battery" && used.includes("Repair Pack"))
     return false;
   // Commit to the current pulse once it has been modified.
-  if (action === "Discard") return !r.inverted && r.mult === 1;
+  if (["Discard", "Equilibrium", "Generator", "Delay"].includes(action))
+    return !r.inverted && r.mult === 1;
+  if (action === "Spectrum") return !r.inverted;
   if (action === "Spyglass") return !r.inverted && peek == null;
   if (action === "Amplifier") return r.mult === 1 && peek !== false;
   if (action === "Inverter") return r.mult === 1 && !r.inverted;
@@ -28,11 +32,17 @@ export function itemChoices({
   max,
   shield,
   total,
+  surges,
+  clues,
   rivalCount,
   ...turn
 }) {
   return [...new Set(hand)].filter((name) =>
-    allowsItem(turn, { peek, hp, max, shield, total, rivalCount }, name),
+    allowsItem(
+      turn,
+      { peek, hp, max, shield, total, surges, clues, rivalCount },
+      name,
+    ),
   );
 }
 
@@ -41,7 +51,9 @@ export function allowsItem(turn, grid, name) {
   if (name === "Repair Pack" || name === "Unstable Battery")
     return grid.hp < grid.max;
   if (name === "Shield") return !grid.shield;
-  if (name === "Discard") return grid.total > 1;
+  if (["Discard", "Equilibrium", "Delay"].includes(name)) return grid.total > 1;
+  if (name === "Generator") return grid.total <= queueCapacity - 2;
+  if (name === "Spectrum") return spectrumOutcomes(grid).length > 1;
   if (name === "Steal") return grid.rivalCount > 0;
   return true;
 }
