@@ -10,6 +10,9 @@ const options = {
   redirect: "error",
 };
 const packetLimit = 8300;
+const queueLimit = 16;
+const backgroundLimit = 12;
+const gameplayLimit = 15;
 const hex = (values) =>
   Array.from(values, (n) => n.toString(16).padStart(2, "0")).join("");
 export const secret = () => hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -104,6 +107,7 @@ export function wire(material, host, callbacks, timings, checkpoint) {
     : { incoming: 0, outgoing: 0, active: null };
   const queue = [];
   let receipt,
+    activeEntry,
     sending = false,
     path,
     key;
@@ -115,6 +119,8 @@ export function wire(material, host, callbacks, timings, checkpoint) {
   function close() {
     life.abort();
     receipt?.abort();
+    activeEntry?.resolve(false);
+    activeEntry = null;
     for (const entry of queue.splice(0)) entry.resolve(false);
   }
 
@@ -243,10 +249,10 @@ export function wire(material, host, callbacks, timings, checkpoint) {
         // One numbered frame survives refresh. Later queued work has no number
         // yet. The application requests a fresh snapshot after a refresh.
         if (state.active === null) {
-          state.active = queue[0].payload;
+          activeEntry = queue.shift();
+          state.active = activeEntry.payload;
           persist();
         }
-        const entry = queue[0]?.payload === state.active ? queue[0] : null;
         const n = state.outgoing;
         const transfer = new AbortController();
         const detach = follow(signal, transfer);
@@ -273,11 +279,9 @@ export function wire(material, host, callbacks, timings, checkpoint) {
         state.active = null;
         state.outgoing++;
         persist();
+        activeEntry?.resolve(true);
+        activeEntry = null;
         callbacks.seen?.();
-        if (entry) {
-          queue.shift();
-          entry.resolve(true);
-        }
       }
     } catch {
       if (!signal.aborted) callbacks.fatal();
@@ -306,15 +310,38 @@ export function wire(material, host, callbacks, timings, checkpoint) {
   return {
     close,
     busy: () => sending || queue.length > 0,
-    send(message) {
-      if (signal.aborted || queue.length >= 16) return Promise.resolve(false);
+    send(message, { background = false, control = false } = {}) {
+      if (signal.aborted) return Promise.resolve(false);
       const payload = JSON.stringify(message);
-      if (bytes.encode(payload).length + 28 > packetLimit)
+      if (
+        typeof payload !== "string" ||
+        bytes.encode(payload).length + 28 > packetLimit
+      )
         return Promise.resolve(false);
-      return new Promise((resolve) => {
-        queue.push({ payload, resolve });
-        void drain();
+      const duplicate =
+        activeEntry?.payload === payload
+          ? activeEntry
+          : queue.find((entry) => entry.payload === payload);
+      if (duplicate) return duplicate.promise;
+      const size = queue.length + Number(state.active !== null);
+      // Leave room for commands, snapshots and recovery even when optional
+      // history or heartbeat traffic has filled its share of the queue.
+      const limit = background
+        ? backgroundLimit
+        : control
+          ? queueLimit
+          : gameplayLimit;
+      if (state.active !== payload && size >= limit)
+        return Promise.resolve(false);
+      let resolve;
+      const promise = new Promise((done) => {
+        resolve = done;
       });
+      const entry = { payload, promise, resolve };
+      if (state.active === payload) activeEntry = entry;
+      else queue.push(entry);
+      void drain();
+      return promise;
     },
   };
 }

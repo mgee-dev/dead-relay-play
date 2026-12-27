@@ -1,8 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { relayRoom, relayTimings } from "./relay.js";
+import { relayRoom, relayTimings, relayVersion } from "./relay.js";
 import { secret } from "./relay-wire.js";
-import { applyGuestMove, moveCommand, sessionStore } from "./online-session.js";
+import {
+  applyGuestMove,
+  guestRecovery,
+  matchingSync,
+  moveCommand,
+  onlineControls,
+  reconcileMove,
+  sessionStore,
+} from "./online-session.js";
 
 const code = "ABCD2345EFGH";
 const timing = {
@@ -300,7 +308,7 @@ test(
     };
     const save = sessionStore(storage, () => now);
     const binding = secret();
-    save.relay({ host: true, binding, wire, seen: now });
+    save.relay({ version: relayVersion, host: true, binding, wire, seen: now });
     save.match(binding, { revision: 7, snapshot: { matchId: "2".repeat(32) } });
     assert.equal(save.load().app.revision, 7);
     now += relayTimings.idle;
@@ -380,3 +388,118 @@ test(
     assert.deepEqual(messages(guest, "state"), [state]);
   },
 );
+
+test(
+  "a saturated background queue reserves space for gameplay and recovery in FIFO order",
+  { timeout: 6500 },
+  async (t) => {
+    const relay = fixture(t);
+    const host = seat(t, true, {}, undefined, { heartbeat: 8000 }),
+      guest = seat(t, false, {}, undefined, { heartbeat: 8000 });
+    await until(
+      () =>
+        host.log.connected &&
+        guest.log.connected &&
+        host.log.checkpoint?.wire.outgoing === 1 &&
+        guest.log.checkpoint?.wire.outgoing === 1,
+    );
+    relay.set("g", true);
+    const background = Array.from({ length: 12 }, (_, part) =>
+      host.send({ type: "match-history", part }, { background: true }),
+    );
+    assert.equal(
+      await host.send(
+        { type: "match-history", part: 12 },
+        { background: true },
+      ),
+      false,
+    );
+    const state = { type: "state", rev: 21 };
+    const first = host.send(state);
+    assert.equal(host.send(state), first);
+    const required = [
+      first,
+      host.send({ type: "state", rev: 22 }),
+      host.send({ type: "state", rev: 23 }),
+    ];
+    assert.equal(await host.send({ type: "state", rev: 24 }), false);
+    const recover = host.send({ type: "sync-needed" });
+    assert.equal(
+      await host.send({ type: "sync-ready", ticket: "a".repeat(32) }),
+      false,
+    );
+    relay.set("g", false);
+    assert.deepEqual(
+      await Promise.all([...background, ...required, recover]),
+      Array(16).fill(true),
+    );
+    assert.deepEqual(
+      guest.log.inbox.slice(-16).map((msg) => msg.part ?? msg.rev ?? msg.type),
+      [...Array.from({ length: 12 }, (_, n) => n), 21, 22, 23, "sync-needed"],
+    );
+  },
+);
+
+test(
+  "a failed admission leaves no frame to execute and interrupted sends settle",
+  { timeout: 6500 },
+  async (t) => {
+    const relay = fixture(t);
+    const host = seat(t, true),
+      guest = seat(t, false);
+    await until(() => host.log.connected && guest.log.connected);
+    assert.equal(
+      await guest.send({ type: "move", payload: "x".repeat(8500) }),
+      false,
+    );
+    assert.equal(await guest.send({ type: "move", rev: 6 }), true);
+    relay.set("h", true);
+    const waiting = guest.send({ type: "move", rev: 7 });
+    guest.suspend();
+    assert.equal(await waiting, false);
+    assert.deepEqual(messages(host, "move"), [{ type: "move", rev: 6 }]);
+  },
+);
+
+test("transport recovery and obsolete snapshots cannot release an interrupted guest barrier", () => {
+  let next = 0;
+  const gate = guestRecovery(() => String(++next));
+  gate.begin();
+  assert.equal(gate.install({ rev: 12 }, "room"), null);
+  const old = gate.install({ ticket: gate.ticket, rev: 12 }, "room");
+  assert.equal(onlineControls(true, !!gate.ticket, false, false).busy, true);
+  gate.begin(true);
+  assert.equal(gate.finish(old), false);
+  assert.equal(gate.install(old, "room"), null);
+  const current = gate.install({ ticket: gate.ticket, rev: 13 }, "room");
+  assert.equal(gate.finish({ ...current, rev: 12 }), false);
+  assert.equal(
+    matchingSync(current, { ...current, matchId: "previous" }),
+    false,
+  );
+  assert.equal(gate.finish(current), true);
+  assert.equal(onlineControls(true, !!gate.ticket, false, false).busy, false);
+});
+
+test("pending-action reconciliation releases busy only after resolution and animation", () => {
+  const matchId = "b".repeat(32);
+  const pending = moveCommand(matchId, 5, "Spectrum", "one");
+  for (const [revision, ack, expected] of [
+    [5, null, "pending"],
+    [5, { id: pending.id, accepted: false }, "rejected"],
+    [6, { id: pending.id, accepted: true }, "committed"],
+    [6, null, "superseded"],
+  ]) {
+    assert.equal(reconcileMove(pending, matchId, revision, ack), expected);
+    assert.equal(
+      onlineControls(true, false, expected === "pending", false).busy,
+      expected === "pending",
+    );
+    assert.equal(
+      onlineControls(true, false, expected === "pending", true).busy,
+      true,
+    );
+  }
+  assert.equal(reconcileMove(pending, "c".repeat(32), 6, null), "superseded");
+  assert.equal(onlineControls(false, false, false, false).busy, true);
+});

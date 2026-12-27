@@ -1,3 +1,4 @@
+import { relayTimings } from "./relay.js?v=online2-review";
 import { clueText, spectrumMask } from "./intel.js?v=item-engine";
 import { chapters, chapterById, missionById } from "./campaign-data.js?v=campaign1";
 import { campaignStore, evaluateMission, nextMission, validateCampaign, unlocked } from "./campaign-progress.js?v=campaign1";
@@ -21,15 +22,20 @@ import {
   detailedMarkup,
   paintWinChart,
 } from "./history-view.js?v=item-engine";
-import { room, guestView, readView, validCode } from "./online.js?v=online2";
+import { room, guestView, readView, validCode } from "./online.js?v=online2-review";
 import {
   applyGuestMove,
+  guestRecovery,
+  matchingSync,
   moveCommand,
+  onlineControls,
+  reconcileMove,
   revisionNumber,
   sessionStore,
   validAck,
   validMove,
-} from "./online-session.js?v=online2";
+  validTicket,
+} from "./online-session.js?v=online2-review";
 import { createMotion } from "./motion.js?v=env1-shutters";
 import { mountReplay } from "./replay-view.js?v=item-engine";
 import { itemVisual } from "./item-visual.js?v=item-engine";
@@ -288,6 +294,7 @@ async function showItem(item) {
       itemController = null;
       main.removeAttribute("aria-busy");
       animating = false;
+      showConnection();
       if (match === current) {
         if (!arrived) render(true, true);
         scheduleBot(current);
@@ -377,36 +384,137 @@ let revision = 0,
   historyFlow,
   historyCache,
   rematchId,
-  rematchScheduled = false;
+  rematchScheduled = false,
+  guestSync,
+  hostBarrier,
+  hostOffer,
+  hostUpdate,
+  waitingSince,
+  syncSentAt = 0,
+  promptSentAt = 0,
+  moveSentAt = 0;
 let tabStorage;
 try {
   tabStorage = window.sessionStorage;
 } catch {}
 const onlineSave = sessionStore(tabStorage);
-const connected = () => connection === "Connected";
+const transportReady = () => connection === "Connected";
+const syncPaused = () =>
+  link?.host
+    ? !!(hostBarrier || hostUpdate)
+    : !!guestSync?.ticket || !guestSnapshot;
+const connected = () => transportReady() && !syncPaused();
+const confirmationDelay = 12_000;
+
+function sendRequired(session, message) {
+  const delivery = session.send(message);
+  void delivery.then((sent) => {
+    if (!sent && link === session) session.failDelivery();
+  });
+  return delivery;
+}
+
+function requestGuestSync(renew = false) {
+  if (!link || link.host) return;
+  const before = guestSync.ticket;
+  guestSync.begin(renew);
+  if (before !== guestSync.ticket) syncSentAt = 0;
+  showConnection();
+  if (
+    transportReady() &&
+    (!syncSentAt || Date.now() - syncSentAt >= confirmationDelay)
+  ) {
+    syncSentAt = Date.now();
+    void sendRequired(link, { type: "sync", ticket: guestSync.ticket });
+  }
+}
+
+function dispatchGuestMove() {
+  const session = link,
+    command = guestMove;
+  if (!session || session.host || !command || !connected()) return;
+  moveSentAt = Date.now();
+  void session.send(command).then((sent) => {
+    // An admission failure leaves the original command available for
+    // reconciliation. Never create a second action ID for the same click.
+    if (!sent && link === session && session.active() && guestMove === command)
+      requestGuestSync();
+  });
+}
+
+function promptGuestSync() {
+  if (
+    !link?.host ||
+    !transportReady() ||
+    !hostBarrier ||
+    hostOffer ||
+    (promptSentAt && Date.now() - promptSentAt < confirmationDelay)
+  )
+    return;
+  promptSentAt = Date.now();
+  void sendRequired(link, { type: "sync-needed" });
+}
+
+function watchOnline(session) {
+  if (link !== session) return;
+  const now = Date.now();
+  if (
+    (waitingSince && now - waitingSince >= relayTimings.idle) ||
+    (historyFlow && now - historyFlow.progress >= relayTimings.idle)
+  )
+    return session.failDelivery();
+  if (!transportReady()) return;
+  if (session.host) promptGuestSync();
+  else if (
+    guestSync.ticket ||
+    (guestMove && Date.now() - moveSentAt >= confirmationDelay)
+  )
+    requestGuestSync();
+}
 
 function showConnection() {
   if (!link) return;
-  const label =
-    pending && connected() && !link.host ? "Waiting for host" : connection;
+  const synchronising = transportReady() && syncPaused();
+  const { awaiting, busy } = onlineControls(
+    transportReady(),
+    syncPaused(),
+    pending,
+    animating,
+  );
+  if (
+    awaiting &&
+    (transportReady() || connection === "Reconnecting" || match?.matchId)
+  )
+    waitingSince ??= Date.now();
+  else waitingSince = null;
+  if (busy) main.setAttribute("aria-busy", "true");
+  else main.removeAttribute("aria-busy");
+  const label = synchronising
+    ? "Synchronising match"
+    : pending && connected() && !link.host
+      ? "Waiting for host"
+      : connection;
   $("#status").textContent = label + " · " + (link.host ? "Host" : "Guest");
   const notice = $(".connection-notice");
   if (notice) {
-    notice.textContent = !connected()
+    notice.textContent = !transportReady()
       ? "Game actions are paused while the relay reconnects."
-      : guestMove
-        ? "Waiting for the host to confirm your action."
-        : historyFlow
-          ? "Sending the match log before rematch."
-          : rematchId ? "Starting the rematch…" : "";
+      : synchronising
+        ? "Waiting for both grids to confirm the match state."
+        : guestMove
+          ? "Waiting for the host to confirm your action."
+          : historyFlow
+            ? "Sending the match log before rematch."
+            : rematchId
+              ? "Starting the rematch…"
+              : "";
     notice.hidden = !notice.textContent;
   }
   for (const button of main.querySelectorAll(
     '[data-op="give"],[data-op="play"],[data-op="pick"],[data-op="reset"]',
   )) {
     const lock =
-      !connected() ||
-      Boolean(pending) ||
+      busy ||
       (button.dataset.op === "reset" && Boolean(historyFlow || rematchId));
     if (lock && !button.disabled) {
       button.disabled = true;
@@ -419,7 +527,15 @@ function showConnection() {
 }
 
 function scheduleRematch() {
-  if (!link?.host || !rematchId || rematchScheduled || !connected() || historyFlow) return;
+  if (
+    !link?.host ||
+    !rematchId ||
+    rematchScheduled ||
+    !connected() ||
+    animating ||
+    historyFlow
+  )
+    return;
   rematchScheduled = true;
   enqueue(() => {
     rematchScheduled = false;
@@ -488,6 +604,8 @@ function disconnect() {
       null;
   rematchId = null;
   rematchScheduled = false;
+  guestSync = hostBarrier = hostOffer = hostUpdate = waitingSince = null;
+  syncSentAt = promptSentAt = moveSentAt = 0;
   main.removeAttribute("aria-busy");
   $("#status").textContent = $("#scene").classList.contains("motion")
     ? "Local · Lite"
@@ -534,10 +652,67 @@ function connectRoom(code, recovery) {
     "<p>Connecting through the HTTPS relay…</p>",
   );
   const receiver = historyReceiver();
-  let awaitingSnapshot = !!recovery;
-  const resend = () => {
-    if (!session.host && guestMove) void session.send(guestMove);
-  };
+  let logRequested = null;
+  guestSync = guestRecovery();
+  hostBarrier = recovery?.host ? true : null;
+  hostOffer = hostUpdate = waitingSince = null;
+  syncSentAt = promptSentAt = moveSentAt = 0;
+  if (recovery && !recovery.host) guestSync.begin();
+  function receiveSyncReady(msg) {
+    if (
+      !transportReady() ||
+      !matchingSync(
+        { ticket: guestSync.ticket, matchId: match?.matchId, rev: revision },
+        msg,
+      ) ||
+      !guestSync.finish(msg)
+    )
+      return;
+    showConnection();
+    dispatchGuestMove();
+    if (
+      match?.phase === "end" &&
+      match.historyIncoming &&
+      logRequested !== match.matchId &&
+      !histories.list().some((record) => record.id === match.matchId)
+    ) {
+      logRequested = match.matchId;
+      void session
+        .send(
+          { type: "history-request", id: match.matchId },
+          { background: true },
+        )
+        .then((sent) => {
+          if (!sent && link === session && match?.matchId === logRequested) {
+            match.historyIncoming = false;
+            refreshMatchLogButton(match.matchId);
+            const notice = $(".log-transfer");
+            if (notice)
+              notice.textContent = "The match log could not be requested.";
+          }
+        });
+    }
+  }
+  function sendSyncReady(offer) {
+    if (offer.finishing || !offer.stamp) return;
+    offer.finishing = true;
+    void sendRequired(session, { type: "sync-ready", ...offer.stamp }).then(
+      (sent) => {
+        offer.finishing = false;
+        if (
+          sent &&
+          link === session &&
+          hostOffer === offer &&
+          transportReady()
+        ) {
+          offer.done = true;
+          hostBarrier = null;
+          showConnection();
+          scheduleRematch();
+        }
+      },
+    );
+  }
   const session = room(
     code,
     {
@@ -561,20 +736,31 @@ function connectRoom(code, recovery) {
       },
       status(next) {
         if (link !== session) return;
+        const changed = connection !== next;
         connection = next;
+        if (changed && next === "Reconnecting") {
+          if (session.host) {
+            hostBarrier = true;
+            hostOffer = null;
+            promptSentAt = 0;
+          } else requestGuestSync(true);
+        }
+        if (session.host) promptGuestSync();
+        else if (guestSync.ticket) requestGuestSync();
         showConnection();
         scheduleRematch();
       },
+      tick: () => watchOnline(session),
       connected() {
         if (link !== session) return;
         if (recovery) {
-          if (session.host)
-            enqueue(() => {
-              render(true);
-              publishState({ sync: true, history: true });
-            });
+          if (session.host) enqueue(() => render(true));
         } else if (session.host) enqueue(restart);
-        else lobby("Connected", "<p>Waiting for the host…</p>");
+        else
+          lobby(
+            "Synchronising match",
+            "<p>Waiting for the host’s match state…</p>",
+          );
       },
       error(reason) {
         queue.finally(() => {
@@ -594,15 +780,36 @@ function connectRoom(code, recovery) {
       },
       message(msg) {
         if (link !== session) return;
-        if (msg.type === "sync") {
-          if (session.host) {
-            if (!match?.matchId) return;
-            return enqueue(() => publishState({ sync: true }));
-          }
-          // A refreshed host requests the same state exchange as a refreshed guest.
-          if (!guestSnapshot || awaitingSnapshot) return;
-          resend();
+        if (msg.type === "sync-needed" && !session.host) {
+          requestGuestSync();
           return;
+        }
+        if (msg.type === "sync" && session.host && validTicket(msg.ticket)) {
+          if (hostOffer?.ticket === msg.ticket && hostOffer.done) {
+            sendSyncReady(hostOffer);
+            return;
+          }
+          hostBarrier = true;
+          if (hostOffer?.ticket !== msg.ticket)
+            hostOffer = { ticket: msg.ticket };
+          const offer = hostOffer;
+          showConnection();
+          return enqueue(() => {
+            if (hostOffer === offer && match?.matchId && !offer.finishing)
+              publishState({ sync: true, offer });
+          });
+        }
+        if (msg.type === "sync-ack" && session.host) {
+          return enqueue(() => {
+            const offer = hostOffer;
+            if (!matchingSync(offer?.stamp, msg)) return;
+            if (revision !== msg.rev || match?.matchId !== msg.matchId)
+              publishState({ sync: true, offer });
+            else sendSyncReady(offer);
+          });
+        }
+        if (msg.type === "sync-ready" && !session.host) {
+          return enqueue(() => receiveSyncReady(msg));
         }
         if (msg.type === "match-history" && !session.host) {
           const record = receiver.accept(msg);
@@ -625,22 +832,25 @@ function connectRoom(code, recovery) {
             )
               return;
             const fresh = msg.rev > revision || match?.matchId !== next.matchId;
-            const snapshot = msg.sync === true || awaitingSnapshot;
-            const wasAwaiting = awaitingSnapshot;
+            const snapshot = msg.sync === true || !!guestSync.ticket;
             revision = msg.rev;
-            awaitingSnapshot = false;
-            const ack = validAck(msg.ack) ? msg.ack : null;
-            if (
-              guestMove &&
-              (ack?.id === guestMove.id ||
-                guestMove.matchId !== next.matchId ||
-                guestMove.rev < revision)
-            ) {
-              if (ack?.id === guestMove.id && !ack.accepted)
+            const disposition = reconcileMove(
+              guestMove,
+              next.matchId,
+              revision,
+              msg.ack,
+            );
+            if (disposition && disposition !== "pending") {
+              if (disposition === "rejected")
                 toast(
                   "The host could not apply that action. The match is up to date.",
                 );
+              else if (disposition === "superseded")
+                toast(
+                  "The match advanced before your action could be confirmed.",
+                );
               guestMove = null;
+              moveSentAt = 0;
             }
             pending = !!guestMove;
             receiver.expect(next, msg.historyParts);
@@ -650,39 +860,33 @@ function connectRoom(code, recovery) {
               msg.historyParts > 0;
             if (fresh || snapshot)
               guestSnapshot = { ...msg.view, item: null, effect: null };
-            if (!fresh && !wasAwaiting) {
+            if (fresh || snapshot) {
+              const keepReplay =
+                replay &&
+                next.phase === "end" &&
+                next.matchId === match?.matchId;
+              match = next;
               checkpointRoom();
-              showConnection();
-              return;
-            }
-            if (
-              replay &&
-              next.phase === "end" &&
-              next.matchId === match?.matchId
-            )
-              return;
-            stopReplay();
-            modal.close();
-            match = next;
-            checkpointRoom();
-            if (snapshot) {
-              match.item = match.effect = null;
-              render(true);
-              if (wasAwaiting) {
-                resend();
-                if (
-                  next.historyIncoming &&
-                  !histories.list().some((record) => record.id === next.matchId)
-                )
-                  void session.send({
-                    type: "history-request",
-                    id: next.matchId,
-                  });
+              if (!keepReplay) {
+                stopReplay();
+                modal.close();
+                if (snapshot) {
+                  match.item = match.effect = null;
+                  render(true);
+                } else {
+                  if (msg.start) game = null;
+                  await resolveTurn();
+                }
               }
             } else {
-              if (msg.start) game = null;
-              await resolveTurn();
+              checkpointRoom();
+              showConnection();
             }
+            // An untagged frame or a response to a previous interruption can
+            // refresh displayed state but cannot release the recovery lock.
+            const installed = snapshot && guestSync.install(msg, next.matchId);
+            if (installed)
+              void sendRequired(session, { type: "sync-ack", ...installed });
           });
         }
         if (
@@ -743,7 +947,13 @@ function enqueue(work) {
   return queue;
 }
 
-function publishState({ start = false, sync = false, history = false } = {}) {
+function publishState({
+  start = false,
+  sync = false,
+  history = false,
+  unavailable = false,
+  offer,
+} = {}) {
   if (!link?.host || !match?.matchId) return;
   checkpointRoom();
   const session = link;
@@ -755,32 +965,47 @@ function publishState({ start = false, sync = false, history = false } = {}) {
   const packets = historyCache?.packets ?? [];
   const view = guestView(match);
   if (sync) view.item = view.effect = null;
-  const delivery = session.send({
+  if (offer)
+    offer.stamp = {
+      ticket: offer.ticket,
+      matchId: match.matchId,
+      rev: revision,
+    };
+  const update = (hostUpdate = {});
+  showConnection();
+  const delivery = sendRequired(session, {
     type: "state",
     rev: revision,
     start,
     sync,
     view,
     ack: remoteAck,
-    historyParts: packets.length,
+    historyParts: unavailable ? 0 : packets.length,
+    ...(offer ? { ticket: offer.ticket } : {}),
+  });
+  void delivery.then((sent) => {
+    if (sent && link === session && hostUpdate === update) {
+      hostUpdate = null;
+      showConnection();
+      scheduleRematch();
+    }
   });
   if (!history || !packets.length || historyFlow?.id === match.matchId) return;
-  const flow = (historyFlow = { id: match.matchId });
+  const flow = (historyFlow = { id: match.matchId, progress: Date.now() });
   showConnection();
   void (async () => {
-    if (await delivery)
-      for (const packet of packets) {
-        if (
-          link !== session ||
-          historyFlow !== flow ||
-          !(await session.send(packet))
-        )
-          break;
-      }
+    let sent = await delivery;
+    for (const packet of packets) {
+      if (!sent || link !== session || historyFlow !== flow) break;
+      sent = await session.send(packet, { background: true });
+      if (sent) flow.progress = Date.now();
+    }
     if (historyFlow === flow) {
       historyFlow = null;
-      if (flow.repeat && link === session && match?.matchId === flow.id)
-        publishState({ sync: true, history: true });
+      if (link === session && session.active() && match?.matchId === flow.id) {
+        if (flow.repeat) publishState({ sync: true, history: true });
+        else if (!sent) publishState({ sync: true, unavailable: true });
+      }
       showConnection();
       scheduleRematch();
     }
@@ -1624,6 +1849,8 @@ async function showRoundOrRender(routed = false) {
       main.inert = false;
       main.removeAttribute("aria-busy");
       animating = false;
+      showConnection();
+      scheduleRematch();
       if (match === current) {
         if (!arrived) render(true, true);
         main.querySelector("h2")?.focus({ preventScroll: true });
@@ -1703,15 +1930,14 @@ function scheduleBot(r) {
 }
 function play(value, target) {
   if (link) {
-    if (!connected() || !game || pending || game.turn !== game.you || game.phase !== "play")
+    if (!connected() || !game || pending || animating || game.turn !== game.you || game.phase !== "play")
       return;
     if (!link.host) {
       pending = true;
-      main.setAttribute("aria-busy", "true");
       guestMove = moveCommand(game.matchId, revision, value, target ?? "one");
       checkpointRoom();
       showConnection();
-      void link.send(guestMove);
+      dispatchGuestMove();
       return;
     }
     pending = true;

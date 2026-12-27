@@ -1,5 +1,9 @@
-import { relayTimings } from "./relay.js?v=online2";
-import { secret, validSecret, validWire } from "./relay-wire.js?v=online2";
+import { relayTimings, relayVersion } from "./relay.js?v=online2-review";
+import {
+  secret,
+  validSecret,
+  validWire,
+} from "./relay-wire.js?v=online2-review";
 
 const relayKey = "dead-relay.online.transport.v2";
 const matchKey = "dead-relay.online.match.v2";
@@ -41,6 +45,60 @@ export function applyGuestMove(match, revision, previous, command, apply) {
 }
 export function validAck(ack) {
   return id(ack?.id) && typeof ack.accepted === "boolean";
+}
+
+export const validTicket = id;
+
+export function matchingSync(expected, message) {
+  return (
+    !!expected &&
+    expected.ticket === message?.ticket &&
+    expected.matchId === message.matchId &&
+    expected.rev === message.rev
+  );
+}
+
+export function guestRecovery(nextTicket = () => secret().slice(0, 32)) {
+  let ticket = null;
+  let snapshot = null;
+  return {
+    get ticket() {
+      return ticket;
+    },
+    begin(renew = false) {
+      if (!ticket || renew) {
+        ticket = nextTicket();
+        snapshot = null;
+      }
+      return ticket;
+    },
+    install(message, matchId) {
+      if (!ticket || message.ticket !== ticket) return null;
+      snapshot = { ticket, matchId, rev: message.rev };
+      return snapshot;
+    },
+    finish(message) {
+      if (!matchingSync(snapshot, message)) return false;
+      ticket = snapshot = null;
+      return true;
+    },
+  };
+}
+
+export function onlineControls(reachable, syncing, pending, animating) {
+  const ready = reachable && !syncing;
+  return {
+    awaiting: !ready || !!pending,
+    busy: !ready || !!pending || animating,
+  };
+}
+
+export function reconcileMove(move, matchId, revision, ack) {
+  if (!move) return null;
+  if (validAck(ack) && ack.id === move.id)
+    return ack.accepted ? "committed" : "rejected";
+  if (move.matchId !== matchId || move.rev < revision) return "superseded";
+  return "pending";
 }
 
 export function sessionStore(storage, now = Date.now) {
@@ -87,7 +145,8 @@ export function sessionStore(storage, now = Date.now) {
       const relay = read(relayKey);
       const app = read(matchKey);
       if (
-        !validSecret(relay?.binding) ||
+        relay?.version !== relayVersion ||
+        !validSecret(relay.binding) ||
         typeof relay.host !== "boolean" ||
         !Number.isFinite(relay.seen) ||
         relay.seen > now() ||

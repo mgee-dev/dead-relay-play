@@ -1,7 +1,7 @@
-import { wire, secret, validSecret } from "./relay-wire.js?v=online2";
+import { wire, secret, validSecret } from "./relay-wire.js?v=online2-review";
 
 // Bootstrap and live sessions have independently derived keys and pipes.
-const version = 5;
+export const relayVersion = 6;
 export const relayTimings = Object.freeze({
   lobby: 30 * 60_000,
   join: 45_000,
@@ -45,10 +45,17 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
   }
   function save() {
     if (binding)
-      callbacks.save?.({ host, binding, seen: lastSeen, wire: savedWire });
+      callbacks.save?.({
+        version: relayVersion,
+        host,
+        binding,
+        seen: lastSeen,
+        wire: savedWire,
+      });
   }
   function stop(reason, forget = true) {
     if (closed) return;
+    if (reason) state("Connection lost");
     closed = true;
     clearTimeout(openTimer);
     clearTimeout(closingTimer);
@@ -72,7 +79,6 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
   function activity() {
     if (closed || leaving) return;
     if (expired()) return lost();
-    const recovering = health === "Reconnecting";
     lastSeen = Date.now();
     transportSeen = true;
     save();
@@ -83,7 +89,6 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
       callbacks.connected?.();
     }
     state("Connected");
-    if (recovering && hasPeer) void send({ type: "sync" });
   }
   function startLive(key, checkpoint) {
     if (closed || binding) return;
@@ -115,6 +120,7 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
                 () => stop("The other player left the room."),
                 timings.leave,
               );
+              state("Connection lost");
               leaving = true;
               return;
             }
@@ -126,7 +132,7 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
         savedWire,
       );
       monitor = setInterval(tick, timings.tick);
-      void send({ type: resume ? "sync" : "establish" });
+      probe("establish");
     }
     const locks = globalThis.navigator?.locks;
     if (!locks) return activate();
@@ -164,13 +170,25 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
     if (!live || closed || leaving) return;
     if (expired()) return lost();
     if (Date.now() - lastSeen >= timings.quiet) state("Reconnecting");
+    callbacks.tick?.();
     if (!live.busy() && Date.now() - lastSent >= timings.heartbeat)
-      void send({ type: transportSeen ? "heartbeat" : "establish" });
+      probe(transportSeen ? "heartbeat" : "establish");
   }
-  function send(message) {
-    if (closed || leaving || !live) return Promise.resolve(false);
+  function probe(type) {
+    void send({ type }, { background: true }).then((sent) => {
+      // An optional probe rejected by admission can be tried at the next idle tick.
+      if (!sent && !closed && !live.busy()) lastSent = 0;
+    });
+  }
+  function send(message, options) {
+    if (closed || leaving || !live || typeof message?.type !== "string")
+      return Promise.resolve(false);
     lastSent = Date.now();
-    return live.send(message);
+    const control =
+      message.type.startsWith("sync") ||
+      message.type === "leave" ||
+      (message.type === "state" && !!message.ticket);
+    return live.send(message, { ...options, control });
   }
   function open() {
     if (resume) {
@@ -188,7 +206,7 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
       {
         fatal,
         message(message) {
-          if (message.version !== version) return;
+          if (message.version !== relayVersion) return;
           if (
             host &&
             message.type === "hello" &&
@@ -196,12 +214,16 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
             !binding
           ) {
             const key = secret();
-            void bootstrap.send({
-              type: "ready",
-              version,
-              nonce: message.nonce,
-              key,
-            });
+            void bootstrap
+              .send({
+                type: "ready",
+                version: relayVersion,
+                nonce: message.nonce,
+                key,
+              })
+              .then((sent) => {
+                if (!sent && !hasPeer && !closed) fatal();
+              });
             startLive(key);
           } else if (
             !host &&
@@ -216,7 +238,12 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
       timings,
     );
     if (host) callbacks.ready?.(code);
-    else void bootstrap.send({ type: "hello", version, nonce });
+    else
+      void bootstrap
+        .send({ type: "hello", version: relayVersion, nonce })
+        .then((sent) => {
+          if (!sent && !hasPeer && !closed) fatal();
+        });
     openTimer = setTimeout(
       () =>
         stop(
@@ -234,15 +261,17 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
   return {
     host,
     send,
+    active: () => !!live && !closed && !leaving,
+    failDelivery() {
+      stop(
+        "A required match update could not be confirmed. Start a new relay room.",
+      );
+    },
     wake(offline = false) {
       if (!live || closed || leaving) return;
       if (expired()) return lost();
       if (offline) state("Reconnecting");
-      else {
-        tick();
-        if (!live.busy() && Date.now() - lastSent >= timings.tick)
-          void send({ type: "sync" });
-      }
+      else tick();
     },
     close() {
       if (closed || leaving) return;
