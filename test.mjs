@@ -3,6 +3,8 @@ import {
   opponents,
   opponentId,
   selectOpponent,
+  opponentName,
+  rerollOpponent,
   preferredItems,
   routePreference,
 } from "./opponents.js";
@@ -1246,4 +1248,31 @@ test("opponent history filters include legacy Echo and replay keeps the resolved
     buildReplay(apex).frames.at(-1).power,
     apex.events.at(-1).power,
   );
+});
+
+
+test("random rematches draw again while fixed and non-solo matches keep their opponent", () => {
+  const r = {
+    phase: "end", opponentChoice: "random", opponent: "echo",
+    difficulty: "Hard",
+    players: [{ name: "Cipher" }, { name: "Echo" }],
+  };
+  rerollOpponent(r, () => 3);
+  assert.equal(r.opponent, "cipher");
+  assert.equal(r.players[1].name, "Cipher Unit");
+  assert.equal(r.difficulty, "Hard");
+  rerollOpponent(r, () => 3);
+  assert.equal(r.opponent, "cipher");
+  rerollOpponent(r, () => 4);
+  assert.equal(r.players[1].name, "Apex");
+  for (const settings of [
+    { opponentChoice: "apex" }, { shared: true }, { online: true },
+    { phase: "play" }, { phase: undefined },
+  ]) {
+    const fixed = { ...r, ...settings, players: r.players.map(p => ({ ...p })) };
+    const before = JSON.stringify(fixed);
+    rerollOpponent(fixed, () => assert.fail("Unexpected reroll"));
+    assert.equal(JSON.stringify(fixed), before);
+  }
+  assert.equal(opponentName("echo", "ECHO"), "Static");
 });

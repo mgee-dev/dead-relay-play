@@ -30,7 +30,7 @@ Choose **Watch Replay** from the result, Match History or a completed Match Log.
 
 ## Robotic opponents
 
-Singleplayer offers Echo, Bastion, Flux, Cipher and Apex at every difficulty. Their tactics only use public pulse counts, visible grid state and their own legal scans. Echo remains the default. Random Opponent chooses a robot when a match starts, and Rematch keeps that opponent.
+Singleplayer offers Echo, Bastion, Flux, Cipher and Apex at every difficulty. Their tactics only use public pulse counts, visible grid state and their own legal scans. Echo remains the default. Random Opponent draws from all five robots for every new match and rematch, so the same robot may appear twice. A specifically selected opponent stays the same on rematch.
 
 Saved presets can include a robot or Random Opponent. Older presets and singleplayer records use Echo. Earlier solo lifetime totals belong to Echo, the original model and AI. New matches record the resolved robot for history filters and replays.
 

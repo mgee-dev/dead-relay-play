@@ -52,6 +52,21 @@ export function selectOpponent(choice, random = chooseIndex) {
   return choice === "random" ? ids[random(ids.length)] : opponentId(choice);
 }
 
+export function opponentName(id, playerName) {
+  const name = opponents[opponentId(id)].name;
+  return playerName.toLowerCase() === name.toLowerCase()
+    ? id === "echo" ? "Static" : name + " Unit"
+    : name;
+}
+
+// Only completed solo matches originally configured as Random Opponent reroll.
+export function rerollOpponent(match, random = chooseIndex) {
+  if (match.phase !== "end" || match.shared || match.online ||
+      match.opponentChoice !== "random") return;
+  match.opponent = selectOpponent("random", random);
+  match.players[1].name = opponentName(match.opponent, match.players[0].name);
+}
+
 const preferences = {
   bastion: ({ risk, shield, missing, used }) => [
     ...(!shield && risk > 0 && (missing >= 1 || risk > 0.33) ? ["Shield"] : []),

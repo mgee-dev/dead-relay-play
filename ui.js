@@ -1,4 +1,4 @@
-import { opponents, selectOpponent } from "./opponents.js?v=robots1";
+import { opponents, selectOpponent, opponentName, rerollOpponent } from "./opponents.js?v=random-rematch1";
 import {
   beginHistory,
   historyStore,
@@ -871,7 +871,7 @@ function updateOpponentPreview() {
   } else preview.removeAttribute("src");
   $("#opponent-title").textContent = profile?.title ?? "Any of five robots";
   $("#opponent-description").textContent =
-    profile?.description ?? "The opponent is selected when the match starts.";
+    profile?.description ?? "A robot is randomly selected for each match, including rematches.";
   $("#opponent-difficulty").textContent =
     "Difficulty · " + getSetting("difficulty");
 }
@@ -1044,17 +1044,13 @@ function entry(op) {
   $("form").onsubmit = (e) => {
     e.preventDefault();
     const a = hosting ? "Host" : $("#first").value.trim();
-    const opponent = shared ? null : selectOpponent($("#opponent").value);
-    const robotName = opponent ? opponents[opponent].name : "";
+    const opponentChoice = shared ? null : $("#opponent").value;
+    const opponent = shared ? null : selectOpponent(opponentChoice);
     const b = hosting
       ? "Guest"
       : shared
         ? $("#second").value.trim()
-        : a.toLowerCase() === robotName.toLowerCase()
-          ? opponent === "echo"
-            ? "Static"
-            : robotName + " Unit"
-          : robotName;
+        : opponentName(opponent, a);
     if (
       ![a, b].every((n) => /^[-a-zA-Z0-9_ ]{1,16}$/.test(n)) ||
       a.toLowerCase() === b.toLowerCase()
@@ -1064,7 +1060,7 @@ function entry(op) {
       return;
     }
     match = {
-      ...(opponent ? { opponent } : {}),
+      ...(opponent ? { opponent, opponentChoice } : {}),
       difficulty: shared ? null : getSetting("difficulty"),
       max: Number($("#health").value),
       startItems: Number($("#initial").value),
@@ -1087,6 +1083,7 @@ function entry(op) {
   };
 }
 function restart() {
+  rerollOpponent(match);
   start(match);
   beginHistory(match);
   if (link?.host) publishState(true);
