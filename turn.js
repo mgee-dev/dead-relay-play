@@ -48,58 +48,73 @@ export function turnPanel(g, me, turn, btn) {
     : (g.peek ?? (g.bad === 0 ? false : g.bad === g.total ? true : null));
   const loss = g.mult;
   let html =
-    '<div class="odds"><div><b>' +
+    '<div class="odds" aria-label="Pulses remaining"><div><b>' +
     (g.total - g.bad) +
-    " Clear</b> No loss</div><div><b>" +
+    "</b><span>Clear<small>No loss</small></span></div><div><b>" +
     g.bad +
-    " Surge</b> −" +
+    "</b><span>Surge<small>−" +
     loss +
-    " power</div></div>";
+    " power</small></span></div></div>";
   if (g.inverted)
     html +=
-      '<div class="flip">Inverter · +1 Clear or +1 Surge<br>Counts above are from before the flip. One pulse switched sides.</div>';
+      '<div class="flip"><b>Inverter active</b> · One pulse switched sides. Counts show the mix before the flip.</div>';
   if (!me.hp) return html + "<p>Your grid is offline.</p>";
   if (!turn)
-    return html + "<p>Waiting for the other grid to route a pulse.</p>";
+    return (
+      html +
+      '<p class="waiting" role="status">Waiting for the other grid to route a pulse.</p>'
+    );
   if (known !== null) {
-    const source = g.peek != null
-      ? g.used.includes("Discard") ? "Discard confirmed" : "Spyglass confirmed"
-      : "Next pulse confirmed";
+    const source =
+      g.peek != null
+        ? g.used.includes("Discard")
+          ? "Discard confirmed"
+          : "Spyglass confirmed"
+        : "Next pulse confirmed";
     html +=
       '<div class="hint pulse-confirmed ' +
       (known ? "confirmed-surge" : "confirmed-clear") +
       '" role="status" aria-live="polite" aria-atomic="true">' +
-      '<span class="confirmed-source">' + source + '</span>' +
-      '<strong>' + (known ? "SURGE — DANGEROUS" : "CLEAR — SAFE") + '</strong>' +
-      '<span class="confirmed-certainty">100% certain</span></div>';
+      '<span class="confirmed-source">' +
+      source +
+      "</span>" +
+      "<strong>" +
+      (known ? "SURGE — DANGEROUS" : "CLEAR — SAFE") +
+      "</strong>" +
+      '<span class="confirmed-certainty">Known</span></div>';
   } else {
     const title = g.inverted
       ? "Next pulse hidden"
       : Math.round((g.bad / g.total) * 100) + "% surge chance";
-    html += '<div class="hint" aria-live="polite"><strong>' + title + "</strong></div>";
-  }
-  const available = g.hand.filter((a) => canChain(g, g.peek, a));
-  if (g.used.includes("Jammer") && g.used.length === 2)
     html +=
-      '<strong class="boost">Jammer paired · Item use complete</strong>';
+      '<div class="hint unknown" role="status"><span class="confirmed-source">Unconfirmed</span><strong>' +
+      title +
+      "</strong></div>";
+  }
+  if (g.used.includes("Jammer") && g.used.length === 2)
+    html += '<strong class="boost">Jammer paired · Item use complete</strong>';
   else if (g.used.length >= g.itemLimit && g.hand.length)
     html += '<strong class="boost">Item limit reached for this turn</strong>';
   if (g.mult === 2)
     html +=
       '<strong class="boost">Amplifier active · Surge costs 2 power</strong>';
-  if (available.length) {
+  if (g.hand.length) {
     html +=
-      "<small>" +
-      (g.used.length ? "Optional items" : "1 · Optional items") +
+      '<div class="section-label"><h3>Items</h3><small>' +
       (Number.isFinite(g.itemLimit)
-        ? " · " + g.used.length + "/" + g.itemLimit
-        : "") +
-      '</small><div class="gear">';
-    for (const a of new Set(available)) {
+        ? g.used.length + " of " + g.itemLimit + " used"
+        : "Unlimited this turn") +
+      '</small></div><div class="gear">';
+    for (const a of new Set(g.hand)) {
       const [desc, path] = items[a];
       const count = g.hand.filter((x) => x === a).length;
-      const blocked =
-        (a === "Repair Pack" || a === "Unstable Battery") && me.hp === g.max
+      const blocked = !canChain(g, g.peek, a)
+        ? g.used.includes(a)
+          ? "Already used this turn"
+          : g.used.length >= g.itemLimit
+            ? "Item limit reached"
+            : "Unavailable with current items"
+        : (a === "Repair Pack" || a === "Unstable Battery") && me.hp === g.max
           ? "Grid at full power"
           : a === "Steal" && !rivals.some((x) => x.count)
             ? "No rival has an item"
@@ -115,8 +130,11 @@ export function turnPanel(g, me, turn, btn) {
           '"/></svg><span>' +
           a +
           (count > 1 ? " ×" + count : "") +
-          (a === "Shield" ? '<span class="item-rarity">Uncommon</span>' :
-            a === "Unstable Battery" ? '<span class="item-rarity">Rare</span>' : "") +
+          (a === "Shield"
+            ? '<span class="item-rarity">Uncommon</span>'
+            : a === "Unstable Battery"
+              ? '<span class="item-rarity">Rare</span>'
+              : "") +
           "<i>" +
           (blocked ||
             (a === "Unstable Battery" && me.hp === 1
@@ -127,7 +145,9 @@ export function turnPanel(g, me, turn, btn) {
           ? "glass"
           : a === "Unstable Battery"
             ? "rare"
-            : a === "Shield" ? "uncommon" : "",
+            : a === "Shield"
+              ? "uncommon"
+              : "",
         a,
         !!blocked,
       );
@@ -135,14 +155,14 @@ export function turnPanel(g, me, turn, btn) {
     html += "</div>";
   }
   html +=
-    "<small>" +
-    (available.length ? "2 · " : "") +
-    'Route pulse</small><div class="choices">';
+    '<div class="section-label"><h3>Route pulse</h3></div><div class="choices">';
   for (const p of [me, ...rivals]) {
     html += btn(
       "give",
-      p === me ? "Your grid" : "Opponent’s grid",
-      "",
+      p === me
+        ? '<span aria-hidden="true">↓</span><b>Your grid</b>'
+        : '<span aria-hidden="true">↑</span><b>Opponent’s grid</b>',
+      p === me ? "route-local" : "route-rival",
       p.id,
     );
   }
