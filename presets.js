@@ -1,3 +1,4 @@
+import { validEnvironmentChoice } from "./environments.js?v=env1";
 import { validOpponent } from "./opponents.js?v=robots1";
 export const presetKey = "dead-relay.presets.v1";
 export const maxPresets = 20;
@@ -10,6 +11,7 @@ export const presetFields = [
   "limit",
   "starter",
   "distribution",
+  "environment",
 ];
 const allowed = {
   health: Array.from({ length: 12 }, (_, i) => String(i + 1)),
@@ -37,6 +39,12 @@ export function cleanPreset(value) {
       field === "distribution" && value.settings?.[field] === undefined
         ? "balanced"
         : value.settings?.[field];
+    if (field === "environment") {
+      if (v === undefined) continue;
+      if (!validEnvironmentChoice(v)) return null;
+      settings.environment = v;
+      continue;
+    }
     if (!allowed[field].includes(v)) return null;
     settings[field] = v;
   }

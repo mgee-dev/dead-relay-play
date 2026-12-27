@@ -1,3 +1,4 @@
+import { environmentId, validEnvironment } from "./environments.js?v=env1";
 import { relayRoom } from "./relay.js?v=room30";
 import { tools } from "./game.js?v=ai2";
 
@@ -18,6 +19,7 @@ export function guestView(r) {
   const me = r.players[1];
   return {
     phase: r.phase,
+    ...(validEnvironment(r.environment) ? { environment: r.environment } : {}),
     matchId: r.matchId ?? null,
     round: r.round,
     pulseDistribution: r.pulseDistribution === "variable" ? "variable" : "balanced",
@@ -68,6 +70,7 @@ export function readView(v) {
       v.max >= 1 &&
       v.hand?.length <= 4,
   );
+  check(v.environment === undefined || validEnvironment(v.environment));
   check(ids.includes(v.turn) && ["play", "end"].includes(v.phase));
   check(Array.isArray(v.players) && v.players.length === 2);
   check(
@@ -101,6 +104,7 @@ export function readView(v) {
   if (item) check(items.includes(item.name) && names.includes(item.actor));
   return {
     online: true,
+    environment: environmentId(v.environment),
     shared: false,
     matchId: typeof v.matchId === "string" && /^[0-9a-f]{32}$/.test(v.matchId) ? v.matchId : null,
     stats,

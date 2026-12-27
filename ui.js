@@ -1,5 +1,6 @@
-import { roundCue } from "./round-cues.js?v=rounds1";
-import { roundVisual } from "./round-visual.js?v=rounds1";
+import { environments, environmentId, rerollEnvironment } from "./environments.js?v=env1";
+import { roundCue } from "./round-cues.js?v=env1";
+import { roundVisual } from "./round-visual.js?v=env1";
 import { graphicsPresets, graphicsQuality } from "./graphics-quality.js?v=graphics2";
 import { opponents, selectOpponent, opponentName, rerollOpponent } from "./opponents.js?v=ai2";
 import {
@@ -7,7 +8,7 @@ import {
   historyStore,
   historyPackets,
   historyReceiver,
-} from "./match-history.js?v=robots1";
+} from "./match-history.js?v=env1";
 import {
   historyList,
   historyNotice,
@@ -15,10 +16,10 @@ import {
   bindMatchLog,
   detailedMarkup,
   paintWinChart,
-} from "./history-view.js?v=robots1";
-import { room, guestView, readView, validCode } from "./online.js?v=ai2";
-import { createMotion } from "./motion.js?v=rounds1";
-import { mountReplay } from "./replay-view.js?v=rounds1";
+} from "./history-view.js?v=env1";
+import { room, guestView, readView, validCode } from "./online.js?v=env1";
+import { createMotion } from "./motion.js?v=env1-shutters";
+import { mountReplay } from "./replay-view.js?v=env1";
 import { itemVisual } from "./item-visual.js?v=items2";
 import { receivedItem } from "./item-cues.js?v=items2";
 import { start, act, bot } from "./game.js?v=ai2";
@@ -38,7 +39,7 @@ import {
   validPresetName,
   loadPresets,
   savePresets,
-} from "./presets.js?v=robots1";
+} from "./presets.js?v=env1";
 
 let statsStorage;
 try {
@@ -129,6 +130,7 @@ function apply() {
 function presentScene(view) {
   scene?.update(o, view);
   const room = $("#scene");
+  room.dataset.environment=environmentId(view?.environment);
   room.classList.toggle(
     "critical",
     !!view && view.phase === "play" && view.players.some((p) => p.hp <= 2),
@@ -146,7 +148,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=rounds1")
+  import("./scene.js?v=env1-shutters")
     .then((m) => {
       if (o["Compatibility mode"] || $("#scene").classList.contains("motion")) return;
       scene = m.create(o);
@@ -867,6 +869,10 @@ function matchOptions(shared) {
   return (
     '<div class="rules"><fieldset class="rule-fields"><legend>Match rules</legend>' +
     select("preset", "Preset", [...Object.keys(presets), "Custom"]) +
+    select("environment", "Environment", [
+      ["random", "Random Environment"],
+      ...Object.entries(environments).map(([id, entry]) => [id, entry.name]),
+    ]) +
     select(
       "health",
       "Grid power",
@@ -922,14 +928,34 @@ function updateOpponentPreview() {
   preview.hidden = !profile;
   $("#opponent-random").hidden = !!profile;
   if (profile) {
-    preview.src = "./assets/opponents/" + picker.value + "-portrait.webp?v=graphics2";
+    preview.src =
+      "./assets/opponents/" + picker.value + "-portrait.webp?v=graphics2";
     preview.alt = profile.name + " in the relay chamber";
   } else preview.removeAttribute("src");
   $("#opponent-title").textContent = profile?.title ?? "Any of five robots";
   $("#opponent-description").textContent =
-    profile?.description ?? "A robot is randomly selected for each match, including rematches.";
+    profile?.description ??
+    "A robot is randomly selected for each match, including rematches.";
   $("#opponent-difficulty").textContent =
     "Difficulty · " + getSetting("difficulty");
+}
+function updateEnvironmentPreview() {
+  const choice = $("#environment").value;
+  const card = $("#environment-preview");
+  const image = card.querySelector("img");
+  const description = card.querySelector("small");
+  const entry = environments[choice];
+  image.hidden = !entry;
+  if (entry)
+    image.src =
+      choice === "dr07"
+        ? "./assets/hub.webp?v=graphics2"
+        : "./assets/environments/" + choice +
+          (choice === "orbital" ? "/preview.webp?v=env1-shutters" : "/preview.webp?v=env1");
+  else image.removeAttribute("src");
+  description.textContent =
+    entry?.description ??
+    "Each of the five environments has a 20% chance per match.";
 }
 function entry(op) {
   const hosting = op === "relay";
@@ -1001,7 +1027,12 @@ function entry(op) {
       ? presets[picker.value]
       : null;
     if (saved) {
-      for (const id of presetFields) setSetting(id, saved.settings[id]);
+      for (const id of presetFields)
+        setSetting(
+          id,
+          saved.settings[id] ??
+            (id === "environment" ? environmentId() : undefined),
+        );
       if ($("#difficulty-options") && saved.settings.difficulty)
         setSetting("difficulty", saved.settings.difficulty);
       if ($("#opponent"))
@@ -1018,7 +1049,12 @@ function entry(op) {
     }
     $("#preset-delete").disabled = !saved;
     updateOpponentPreview();
+    updateEnvironmentPreview();
   }
+  const preview = document.createElement("div");
+  preview.id = "environment-preview";
+  preview.innerHTML = '<img alt="" width="120" height="64"><small></small>';
+  $("#environment").closest("fieldset").after(preview);
   refreshPresets("Classic");
   loadPreset();
   function markCustom() {
@@ -1028,6 +1064,7 @@ function entry(op) {
   $(".rules").onchange = (e) => {
     if (e.target.id === "preset") loadPreset();
     else if (presetFields.includes(e.target.id || e.target.name)) markCustom();
+    if (e.target.id === "environment") updateEnvironmentPreview();
   };
   if ($("#difficulty-options")) {
     const changeOpponent = () => {
@@ -1118,6 +1155,7 @@ function entry(op) {
     match = {
       ...(opponent ? { opponent, opponentChoice } : {}),
       difficulty: shared ? null : getSetting("difficulty"),
+      environmentChoice: getSetting("environment"),
       max: Number($("#health").value),
       startItems: Number($("#initial").value),
       refill: $("#refill").value === "auto" ? null : Number($("#refill").value),
@@ -1139,6 +1177,7 @@ function entry(op) {
   };
 }
 function restart() {
+  rerollEnvironment(match);
   rerollOpponent(match);
   start(match);
   beginHistory(match);

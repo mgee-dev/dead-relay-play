@@ -27,7 +27,12 @@ export function roundVisual(layer, scene, cue, options, events) {
   banner.className = "round-banner";
   const title = document.createElement("strong");
   title.textContent = cue.opening
-    ? "Chamber activation"
+    ? ({
+        reactor: "Coolant startup",
+        orbital: "Observation shutters",
+        cryogenic: "Containment startup",
+        abyssal: "Pressure bay online",
+      }[cue.environment] ?? "Chamber activation")
     : "Round " + String(cue.round).padStart(2, "0");
   const detail = document.createElement("span");
   detail.textContent = "Resetting relay";

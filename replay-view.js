@@ -1,5 +1,6 @@
-import { replayRound } from "./round-cues.js?v=rounds1";
-import { roundVisual } from "./round-visual.js?v=rounds1";
+import { environmentId } from "./environments.js?v=env1";
+import { replayRound } from "./round-cues.js?v=env1";
+import { roundVisual } from "./round-visual.js?v=env1";
 import { opponentId } from "./opponents.js?v=robots1";
 import {
   buildReplay,
@@ -103,6 +104,7 @@ export function mountReplay(
     return {
       phase: frameForScene.winner === null ? "play" : "end",
       hand: [],
+      environment: environmentId(record.environment),
       opponent:
         record.mode === "solo" ? opponentId(record.opponent) : undefined,
       replay: true,
@@ -285,16 +287,22 @@ export function mountReplay(
           },
         );
       } else if (e.kind === "round") {
-        await roundVisual(screen, scene(), replayRound(e), opts, {
-          signal,
-          speed,
-          arrive() {
-            if (record.mode === "solo" && !scene()?.drawRound)
-              scene()?.react?.("round");
-            arrive();
+        await roundVisual(
+          screen,
+          scene(),
+          replayRound(e, record.environment),
+          opts,
+          {
+            signal,
+            speed,
+            arrive() {
+              if (record.mode === "solo" && !scene()?.drawRound)
+                scene()?.react?.("round");
+              arrive();
+            },
+            counts: () => sound(opts, true, { signal, speed }),
           },
-          counts: () => sound(opts, true, { signal, speed }),
-        });
+        );
       } else {
         if (record.mode === "solo" && e.kind === "end")
           scene()?.react?.(record.winner === 1 ? "win" : "lose");

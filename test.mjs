@@ -1,3 +1,6 @@
+import { createEnvironment } from "./chambers.js";
+import { environments, environmentId, selectEnvironment, rerollEnvironment } from "./environments.js";
+import { loadPresets as loadEnvironmentPresets, savePresets as saveEnvironmentPresets } from "./presets.js";
 import { roundCue, roundFrame, replayRound } from "./round-cues.js";
 import { createRoundScene } from "./round-scene.js";
 import { Group, PointLight } from "./three/three.module.min.js";
@@ -1800,4 +1803,157 @@ test("round scene reuses and restores presentation meshes across 120 transitions
     assert.deepEqual(inspect(), rest);
   }
   assert.deepEqual(part.position.toArray(), [3, 2, 1]);
+});
+
+test("Random Environment selects all five chambers evenly, can repeat, and leaves explicit choices fixed", () => {
+  const ids = Object.keys(environments);
+  const counts = Object.fromEntries(ids.map((id) => [id, 0]));
+  const randomMatch = { environmentChoice: "random" };
+  for (let i = 0; i < 100; i++) {
+    const id = rerollEnvironment(randomMatch, (n) => {
+      assert.equal(n, 5);
+      return i % n;
+    });
+    counts[id]++;
+  }
+  assert.deepEqual(Object.values(counts), [20, 20, 20, 20, 20]);
+  for (const n of [2, 2, 4, 0])
+    assert.equal(
+      rerollEnvironment(randomMatch, () => n),
+      ids[n],
+    );
+  assert.equal(
+    rerollEnvironment({}, () => 1),
+    ids[1],
+  );
+  for (const id of ids) {
+    const fixed = { environmentChoice: id };
+    assert.equal(
+      rerollEnvironment(fixed, () =>
+        assert.fail("Fixed environment consumed a random draw"),
+      ),
+      id,
+    );
+    assert.equal(selectEnvironment(id), id);
+  }
+});
+
+test("environment presets persist without changing older presets", () => {
+  const settings = {
+    health: "6",
+    initial: "2",
+    refill: "auto",
+    size: "auto",
+    limit: "3",
+    starter: "one",
+    distribution: "balanced",
+  };
+  const older = { name: "Earlier", settings };
+  assert.deepEqual(cleanPreset(older), older);
+  const store = historyStorage();
+  for (const environment of ["random", ...Object.keys(environments)]) {
+    const preset = {
+      name: "New preset",
+      settings: { ...settings, environment },
+    };
+    assert.equal(saveEnvironmentPresets(store, [older, preset]), true);
+    assert.deepEqual(loadEnvironmentPresets(store), [older, preset]);
+  }
+  assert.equal(
+    cleanPreset({
+      ...older,
+      settings: { ...settings, environment: "missing" },
+    }),
+    null,
+  );
+});
+
+test("the relay and history keep the resolved environment and default omitted data to DR / 07", () => {
+  const r = match([], [false, true]);
+  r.players[1].hp = 1;
+  r.difficulty = "Medium";
+  for (const environment of Object.keys(environments)) {
+    r.environment = environment;
+    assert.equal(readView(guestView(r)).environment, environment);
+  }
+  const { environment, ...legacyView } = guestView(r);
+  assert.equal(readView(legacyView).environment, "dr07");
+  assert.throws(
+    () => readView({ ...legacyView, environment: "random" }),
+    /Invalid game message/,
+  );
+  beginHistory(r, 1);
+  assert.ok(play(r, "Route"));
+  assert.equal(r.history.environment, environment);
+  assert.ok(validHistory(JSON.parse(JSON.stringify(r.history))));
+  const { environment: old, ...legacy } = r.history;
+  assert.equal(environmentId(legacy.environment), "dr07");
+  assert.ok(validHistory(legacy));
+  assert.equal(validHistory({ ...r.history, environment: "unknown" }), false);
+});
+
+test("orbital shutters stay attached and restore their parked transforms when the intro ends or is cancelled", (t) => {
+  const context = Object.fromEntries(
+    "fillRect fillText save restore translate rotate beginPath ellipse stroke arc clip moveTo bezierCurveTo lineTo closePath fill"
+      .split(" ")
+      .map((method) => [method, () => {}]),
+  );
+  context.createLinearGradient = context.createRadialGradient = () => ({
+    addColorStop() {},
+  });
+  const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { createElement: () => ({ getContext: () => context }) },
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "document", original);
+    else delete globalThis.document;
+  });
+  const scene = new Group();
+  const orbital = createEnvironment(scene, "orbital", {
+    metal(material) { return material; },
+    release() {},
+  });
+  const rig = scene.getObjectByName("orbital-shutters");
+  assert.ok(rig);
+  assert.equal(rig.parent, scene.children[0]);
+  const shutters = [...rig.children];
+  assert.equal(shutters.length, 2);
+  const state = () =>
+    shutters.map((panel) => [panel.visible, panel.position.toArray()]);
+  const parked = [
+    [false, [-5.13, 2.78, -9.1]],
+    [false, [5.13, 2.78, -9.1]],
+  ];
+  const starting = { opening: true, chamber: 0.42 };
+  const opening = { opening: true, chamber: 0.82 };
+  assert.deepEqual(state(), parked);
+  orbital.pose(0, "High", starting);
+  assert.deepEqual(
+    state(),
+    [-1, 1].map((side) => [true, [side * (3.55 + 1.58 * 0.42), 2.78, -9.1]]),
+  );
+  orbital.pose(900, "Ultra", opening);
+  assert.deepEqual(
+    state(),
+    [-1, 1].map((side) => [true, [side * (3.55 + 1.58 * 0.82), 2.78, -9.1]]),
+  );
+  for (const panel of shutters) {
+    assert.equal(panel.parent, rig);
+    assert.ok(panel.isMesh && !panel.isInstancedMesh);
+  }
+  orbital.pose(2400, "High", { opening: true, chamber: 1 });
+  assert.deepEqual(state(), parked);
+  orbital.pose(30, "High", starting);
+  orbital.pose(50, "High", null);
+  assert.deepEqual(state(), parked);
+  orbital.pose(30, "High", starting, true);
+  assert.deepEqual(state(), parked);
+  orbital.pose(30, "Low", starting);
+  assert.ok(shutters.every((panel) => !panel.visible));
+  orbital.pose(30, "High", { opening: false, chamber: 1 });
+  assert.deepEqual(state(), parked);
+  orbital.dispose();
+  assert.equal(scene.children.length, 0);
 });

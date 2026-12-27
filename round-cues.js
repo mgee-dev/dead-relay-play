@@ -1,3 +1,4 @@
+import { environmentId } from "./environments.js?v=env1";
 import { ease, clamp } from "./item-cues.js?v=items2";
 
 export const roundDurations = { opening: 2440, refill: 1460 };
@@ -36,6 +37,9 @@ export function roundCue(previous, view) {
   }
   return {
     round: view.round,
+    ...(view.environment
+      ? { environment: environmentId(view.environment) }
+      : {}),
     opening: view.round === 1 && !prior,
     clear: view.total - view.bad,
     surge: view.bad,
@@ -45,9 +49,10 @@ export function roundCue(previous, view) {
 }
 
 // Version-one history records only the public pulse composition of a round.
-export function replayRound(event) {
+export function replayRound(event, environment) {
   return {
     round: event.round,
+    ...(environment ? { environment: environmentId(environment) } : {}),
     opening: event.round === 1,
     clear: event.total - event.surges,
     surge: event.surges,

@@ -1,3 +1,4 @@
+import { environmentId, environments } from "./environments.js?v=env1";
 import { opponents, opponentId } from "./opponents.js?v=robots1";
 import {
   analyzeHistory,
@@ -325,6 +326,7 @@ function analysis(r) {
   const a = analyzeHistory(r);
   const s = r.settings;
   const settings = [
+    ["Environment", environments[environmentId(r.environment)].name],
     ["Grid power", s.max],
     ["Starting items", s.startItems],
     ["Refill per round", s.refill ?? "Auto"],
