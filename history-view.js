@@ -1,3 +1,4 @@
+import { opponents, opponentId } from "./opponents.js?v=robots1";
 import {
   analyzeHistory,
   detailedStats,
@@ -6,7 +7,7 @@ import {
   historyItems,
   historyLimit,
   outcome,
-} from "./match-history.js?v=matches1";
+} from "./match-history.js?v=robots1";
 
 const modeNames = {
   solo: "Singleplayer",
@@ -84,7 +85,12 @@ export function historyList(records, filters) {
         formatDate.format(r.endedAt) +
         "</time><small>" +
         modeNames[r.mode] +
-        (r.difficulty ? " · " + r.difficulty : "") +
+        (r.difficulty
+          ? " · " +
+            opponents[opponentId(r.opponent)].name +
+            " · " +
+            r.difficulty
+          : "") +
         " · " +
         duration(r.endedAt - r.startedAt) +
         " · " +
@@ -118,6 +124,15 @@ export function historyList(records, filters) {
         ...["Easy", "Medium", "Hard"].map((d) => [d, d]),
       ],
       filters.difficulty,
+    ) +
+    select(
+      "history-opponent",
+      "Opponent",
+      [
+        ["", "All opponents"],
+        ...Object.entries(opponents).map(([id, row]) => [id, row.name]),
+      ],
+      filters.opponent,
     ) +
     select(
       "history-result",
@@ -402,7 +417,9 @@ export function matchLogMarkup(r, temporary) {
     escape(label(r)) +
     "</strong> · " +
     modeNames[r.mode] +
-    (r.difficulty ? " · " + r.difficulty : "") +
+    (r.difficulty
+      ? " · " + opponents[opponentId(r.opponent)].name + " · " + r.difficulty
+      : "") +
     " · " +
     duration(r.endedAt - r.startedAt) +
     " · " +
@@ -589,7 +606,12 @@ export function detailedMarkup(records) {
           escape(label(r)) +
           "</span><span>" +
           modeNames[r.mode] +
-          (r.difficulty ? " · " + r.difficulty : "") +
+          (r.difficulty
+            ? " · " +
+              opponents[opponentId(r.opponent)].name +
+              " · " +
+              r.difficulty
+            : "") +
           "</span><time>" +
           formatDate.format(r.endedAt) +
           "</time></li>",

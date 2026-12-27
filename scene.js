@@ -1,3 +1,5 @@
+import { createRobot } from "./robot-models.js?v=robots1";
+import { opponentId } from "./opponents.js?v=robots1";
 import * as T from "./three/three.module.min.js";
 import {
   buildChamber,
@@ -349,53 +351,12 @@ export function create() {
   let last = 0,
     dirty = true,
     opt = {};
-  const dealer = new T.Group();
-  s.add(dealer);
-  dealer.position.set(0, 0, -5.95);
-  const head = new T.Group(),
-    eyes = [];
-  dealer.add(head);
-  const d = (color, x, y, ...a) => mesh(head, color, x, y - 1.42, ...a);
-  const body = (...a) => mesh(dealer, ...a);
-  const chest = body(0x5e1213, 0, 0.16, 0, 1.75, 1.1, 0.64, orb);
-  const lens = new T.MeshBasicMaterial({ color: 0xffec99 });
-  d(black, 0, 1.45, 0, 0.91, 1.03, 0.85, orb);
-  d(0x81291e, 0, 1.43, 0.43, 0.77, 0.87, 0.56, orb);
-  for (const i of [-1, 1]) {
-    d(black, i * 0.31, 1.6, 0.93, 0.24, 0.21, 0.12, orb);
-    const trim = d(
-      gold,
-      i * 0.31,
-      1.6,
-      1.013,
-      1,
-      1,
-      1,
-      new T.TorusGeometry(0.198, 0.022, 5, 14),
-    );
-    trim.scale.y = 0.9;
-    const eye = d(0xffbb54, i * 0.31, 1.61, 1.055, 0.072, 0.098, 0.03, orb);
-    eye.material = lens;
-    eyes.push(eye);
-    body(0x640f12, i * 1.42, 0.36, 0.54, 0.46, 0.49, 1.09, orb);
-    body(black, i * 1.37, 0.35, 1.26, 0.47, 0.31, 0.44, orb);
-    for (let j = 0; j < 4; j++)
-      body(gold, i * (1.1 + j * 0.17), 0.33, 1.6, 0.06, 0.09, 0.18, orb);
-  }
-  d(black, 0, 1.16, 0.91, 0.45, 0.21, 0.105, orb);
-  for (let i = -4; i <= 4; i++)
-    d(
-      0xc59c67,
-      i * 0.085,
-      1.12 + 0.009 * i * i,
-      1.01 - 0.005 * i * i,
-      0.057,
-      0.11,
-      0.04,
-    );
-  d(black, 0, 2.26, 0.06, 1.1, 0.1, 0.89, round);
-  d(black, 0, 2.56, 0, 0.78, 0.56, 0.74, round);
-  d(gold, 0, 2.4, 0, 0.79, 0.07, 0.76, round);
+  let identity = "echo",
+    robot = createRobot(identity);
+  s.add(robot.root);
+  canvas.dataset.opponent = identity;
+  let previousRound = 0,
+    previousPhase;
   const key = new T.DirectionalLight(0xe4e9e5, 2.48);
   key.position.set(-3, 7, 3.4);
   key.castShadow = true;
@@ -477,35 +438,16 @@ export function create() {
     dirty = false;
     last = t;
     const a = opt["Reduced motion"] || !opt.Camera ? 0 : Math.sin(t * 0.00063);
-    const smooth = (x) => T.MathUtils.smoothstep(x, 0, 1);
     const sway = opt.Camera && !opt["Low performance"] ? pulse.camera : 0;
     cam.position.set(0.07 * a, 4.65 - Math.abs(sway), 7.55 - sway);
     cam.lookAt(0, 0.72, -0.81 + sway * 1.8);
     const still = opt["Reduced motion"];
     const phase = still ? 0 : (t % 5000) / 5000;
     const breath = Math.sin(phase * Math.PI * 2);
-    const glance =
-      smooth((phase - 0.13) / 0.08) - smooth((phase - 0.33) / 0.09);
-    const tilt = smooth((phase - 0.53) / 0.11) - smooth((phase - 0.79) / 0.14);
-    const blink = Math.max(
-      0,
-      1 - Math.abs(phase - 0.24) / 0.029,
-      1 - Math.abs(phase - 0.82) / 0.024,
-    );
     rotor.rotation.y = still ? 0 : t * 0.00028;
     core.rotation.y = still ? 0 : t * 0.00072;
     core.position.y = 0.83 + 0.08 * breath;
-    head.position.set(0.06 * breath, 1.42 + 0.06 * breath, 0);
-    head.rotation.set(
-      0.04 * breath,
-      -0.21 * glance + 0.12 * tilt,
-      0.17 * tilt - 0.06 * glance,
-    );
-    chest.scale.y = 1.1 + 0.045 * breath;
-    eyes.forEach((eye, i) => {
-      eye.position.x = (i ? 1 : -1) * 0.31 - 0.043 * glance + 0.023 * tilt;
-      eye.scale.y = 0.098 * Math.max(0.015, 1 - blink);
-    });
+    robot.pose(t, still, opt["Low performance"]);
     rim.intensity = 43 + breath * 1.5;
     if (!pulsePhase) {
       const itemFade = Math.max(0, (itemLightUntil - t) / 570);
@@ -537,6 +479,9 @@ export function create() {
       }
       dirty = true;
       draw(performance.now(), phaseChanged);
+    },
+    react(kind) {
+      robot.react(kind);
     },
     itemLight(name) {
       if (!name) {
@@ -572,6 +517,7 @@ export function create() {
       r.setAnimationLoop(null);
       removeEventListener("resize", resize);
       pulse.dispose();
+      robot.dispose();
       r.dispose();
     },
     pickup(name) {
@@ -608,6 +554,30 @@ export function create() {
     },
     update(o, g) {
       dirty = true;
+      const selected = opponentId(g?.opponent);
+      if (selected !== identity) {
+        robot.dispose();
+        identity = selected;
+        robot = createRobot(identity);
+        s.add(robot.root);
+        canvas.dataset.opponent = identity;
+        previousRound = 0;
+        previousPhase = undefined;
+      }
+      if (g?.opponent && !g.replay) {
+        if (g.phase === "end" && previousPhase === "play")
+          robot.react(g.turn === "two" ? "win" : "lose");
+        else if (
+          g.phase === "play" &&
+          (g.round !== previousRound || previousPhase !== "play")
+        )
+          robot.react("round");
+      }
+      if (!g?.replay) {
+        previousRound = g?.round ?? 0;
+        previousPhase = g?.phase;
+      }
+
       lamp.color.set(
         g?.mult === 2 ? 0xffb745 : g?.inverted ? 0xc699ff : 0x72ffe0,
       );
