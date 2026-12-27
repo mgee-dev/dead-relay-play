@@ -1,6 +1,6 @@
 import { allowsItem, canChain } from "./rules.js?v=ai2";
 import { decide, observe } from "./ai/evaluate.js?v=ai2";
-import { captureAction, historyItems } from "./match-history.js?v=robots1";
+import { captureAction, historyItems } from "./match-history.js?v=campaign1";
 function rand(n) {
   const bound = 2 ** 32 - (2 ** 32 % n);
   const v = new Uint32Array(1);
@@ -112,7 +112,7 @@ export function surgeCount(n, distribution = "balanced", random = rand) {
   }
   return choices[random(choices.length)];
 }
-function deal(r, random = rand, recentOpenings = openings) {
+function deal(r, random = rand, recentOpenings = openings, hands) {
   r.round++;
   const n = r.roundSize ?? Math.min(8, r.round + 3);
   const surges = surgeCount(n, r.pulseDistribution, random);
@@ -121,7 +121,13 @@ function deal(r, random = rand, recentOpenings = openings) {
     const j = random(i + 1);
     [r.pulses[i], r.pulses[j]] = [r.pulses[j], r.pulses[i]];
   }
-  if (r.round === 1) {
+  if (r.round === 1 && hands) {
+    for (const [index, player] of r.players.entries()) {
+      player.hand = [...hands[index]];
+      player.recent = [...player.hand];
+      for (const name of player.hand) r.stats[name].dealt++;
+    }
+  } else if (r.round === 1) {
     const dealt = new Set();
     for (const p of living(r)) {
       p.hand = openingHand(
@@ -155,7 +161,10 @@ function deal(r, random = rand, recentOpenings = openings) {
   }
   note(r, "Round " + r.round + " · " + n + " new pulses");
 }
-function start(r, { random = rand, recentOpenings = openings, matchId } = {}) {
+function start(
+  r,
+  { random = rand, recentOpenings = openings, matchId, initial } = {},
+) {
   Object.assign(r, {
     phase: "play",
     history: null,
@@ -180,8 +189,13 @@ function start(r, { random = rand, recentOpenings = openings, matchId } = {}) {
     skip: false,
     last: null,
   });
-  for (const p of r.players)
-    Object.assign(p, { hp: r.max, hand: [], shield: false, peek: null });
+  for (const [index, p] of r.players.entries())
+    Object.assign(p, {
+      hp: initial?.power[index] ?? r.max,
+      hand: [],
+      shield: false,
+      peek: null,
+    });
   const humans = r.players.filter((p) => !p.ai);
   r.turn =
     r.firstTurn === "random"
@@ -190,7 +204,7 @@ function start(r, { random = rand, recentOpenings = openings, matchId } = {}) {
         (humans.length === 1
           ? humans[0].id
           : r.players[random(r.players.length)].id));
-  deal(r, random, recentOpenings);
+  deal(r, random, recentOpenings, initial?.hands);
 }
 function next(r, id) {
   let i = r.players.findIndex((p) => p.id === id);

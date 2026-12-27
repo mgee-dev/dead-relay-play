@@ -1,3 +1,4 @@
+import { missionById } from "./campaign-data.js?v=campaign1";
 import { environmentId } from "./environments.js?v=env1";
 import { replayRound } from "./round-cues.js?v=env1";
 import { roundVisual } from "./round-visual.js?v=env1";
@@ -8,7 +9,7 @@ import {
   replaySeats,
   replaySpeeds,
 } from "./replay.js?v=items2";
-import { eventText } from "./history-view.js?v=robots1";
+import { eventText } from "./history-view.js?v=campaign1";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, pulseSound, sound } from "./audio.js?v=replay1";
 import { itemVisual } from "./item-visual.js?v=items2";
@@ -49,9 +50,12 @@ export function mountReplay(
 ) {
   const track = buildReplay(record);
   let perspective = record.perspective ?? 0;
+  const mission = missionById.get(record.campaign?.mission);
   root.innerHTML =
     '<section class="panel terminal terminal-hud replay-panel" aria-labelledby="replay-title">' +
-    '<div class="hud-header"><div><small class="terminal-label">Completed match</small><h2 id="replay-title" tabindex="-1">Replay</h2></div>' +
+    '<div class="hud-header"><div><small class="terminal-label">' +
+    (mission ? mission.title : "Completed match") +
+    '</small><h2 id="replay-title" tabindex="-1">Replay</h2></div>' +
     '<button type="button" data-replay="exit">Exit replay</button></div>' +
     '<div class="replay-options"><label>Perspective<select id="replay-seat"><option value="0"></option><option value="1"></option></select></label>' +
     '<label>Speed<select id="replay-speed">' +
@@ -103,7 +107,10 @@ export function mountReplay(
   function tableState() {
     return {
       phase: frameForScene.winner === null ? "play" : "end",
-      hand: [],
+      hand:
+        frameForScene.event === null
+          ? (record.campaign?.startingKits?.[perspective] ?? [])
+          : [],
       environment: environmentId(record.environment),
       opponent:
         record.mode === "solo" ? opponentId(record.opponent) : undefined,
@@ -168,6 +175,13 @@ export function mountReplay(
     detail.innerHTML = event
       ? eventText(event, record)
       : "Starting grid power and first turn.";
+    if (!event && record.campaign?.startingKits) {
+      const kits = record.campaign.startingKits.map(
+        (hand, id) =>
+          record.players[id] + " · " + (hand.join(", ") || "No items"),
+      );
+      detail.textContent += " " + kits.join(" / ");
+    }
     if (event?.kind === "item" || event?.kind === "pulse")
       detail.prepend(record.players[event.actor] + " · ");
     combo.hidden = frame.combo.length < 2;

@@ -1,3 +1,4 @@
+import { missionById } from "./campaign-data.js?v=campaign1";
 import { environmentId, environments } from "./environments.js?v=env1";
 import { opponents, opponentId } from "./opponents.js?v=robots1";
 import {
@@ -8,10 +9,11 @@ import {
   historyItems,
   historyLimit,
   outcome,
-} from "./match-history.js?v=robots1";
+} from "./match-history.js?v=campaign1";
 
 const modeNames = {
   solo: "Singleplayer",
+  campaign: "Campaign",
   online: "Online 1v1",
   shared: "Pass & Play",
 };
@@ -85,7 +87,7 @@ export function historyList(records, filters) {
         '">' +
         formatDate.format(r.endedAt) +
         "</time><small>" +
-        modeNames[r.mode] +
+        (r.campaign ? "Campaign · " + escape(missionById.get(r.campaign.mission).title) : modeNames[r.mode]) +
         (r.difficulty
           ? " · " +
             opponents[opponentId(r.opponent)].name +
@@ -327,8 +329,11 @@ function analysis(r) {
   const s = r.settings;
   const settings = [
     ["Environment", environments[environmentId(r.environment)].name],
+    ...(r.campaign ? [["Mission", missionById.get(r.campaign.mission).title]] : []),
     ["Grid power", s.max],
-    ["Starting items", s.startItems],
+    ...(r.campaign?.startingKits
+      ? r.campaign.startingKits.map((hand,id)=>[r.players[id]+" starting kit",hand.join(", ")||"None"])
+      : [["Starting items", s.startItems]]),
     ["Refill per round", s.refill ?? "Auto"],
     ["Pulses per round", s.roundSize ?? "Auto"],
     ["Item limit", s.itemLimit ?? "Unlimited"],

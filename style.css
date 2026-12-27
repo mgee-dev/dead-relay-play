@@ -1692,3 +1692,77 @@ dialog:has(.completed-log) {
   font: 500 12px/1.4 var(--mono);
   text-transform: none;
 }
+
+/* Campaign navigation uses the same rail as the terminal HUD. */
+.campaign-panel h2 { max-width: 24ch; }
+.campaign-summary {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+  margin:14px 0;
+  padding:10px 0;
+  border-block:1px solid var(--line);
+  color:var(--muted);
+  font:600 12px/1.4 var(--mono);
+}
+.campaign-summary b { display:block; color:var(--ink); font-size:16px; }
+.campaign-actions { margin-bottom:12px; }
+.campaign-chapters,
+.campaign-missions { display:grid; gap:5px; margin:0; padding:0; list-style:none; }
+.campaign-chapters button,
+.campaign-missions button {
+  width:100%;
+  min-height:44px;
+  padding:7px 9px;
+  text-align:left;
+  font-size:13px;
+}
+.campaign-chapters button small { display:block; color:var(--muted); margin-top:3px; }
+.campaign-chapters [aria-current],
+.campaign-missions [aria-current] { border-color:var(--amber); background:#252822; }
+.campaign-missions button { display:flex; gap:8px; justify-content:space-between; align-items:center; }
+.campaign-stars { color:var(--amber); font-size:15px; letter-spacing:.06em; white-space:nowrap; }
+.campaign-section,
+.campaign-brief,
+.campaign-records,
+.campaign-storage,
+.campaign-result {
+  border-top:1px solid var(--line);
+  margin-top:16px;
+  padding-top:10px;
+}
+.campaign-preview {
+  display:grid;
+  grid-template-columns:106px 1fr;
+  gap:10px;
+  margin:8px 0;
+  align-items:center;
+  font:600 12px/1.45 var(--mono);
+}
+.campaign-preview img { width:106px; height:80px; object-fit:cover; object-position:50% 23%; }
+.campaign-spec { margin-block:8px; }
+.campaign-spec div {
+  display:grid;
+  grid-template-columns:minmax(98px,36%) 1fr;
+  gap:8px;
+  padding-block:5px;
+  border-bottom:1px solid var(--line);
+  font:500 12px/1.45 var(--mono);
+}
+.campaign-spec dt { color:var(--muted); }
+.campaign-spec dd { margin:0; min-width:0; }
+.campaign-objectives { list-style:none; padding:0; margin:10px 0; }
+.campaign-objectives li { padding:5px 0; font-size:13px; }
+.campaign-objectives b { color:var(--amber); margin-right:5px; }
+.campaign-objectives span { color:var(--muted); margin-left:4px; }
+.campaign-objectives .met { color:var(--clear); }
+.campaign-narrative { margin:10px 0; }
+.campaign-panel summary,
+.campaign-result summary { cursor:pointer; padding-block:7px; }
+.campaign-complete { color:var(--clear); }
+.campaign-best { color:var(--muted); }
+@media (max-width: 530px) {
+  .campaign-summary { gap:8px; }
+  .campaign-panel .hud-header { align-items:flex-start; }
+  .campaign-panel .hud-header button { flex:0 0 auto; }
+}

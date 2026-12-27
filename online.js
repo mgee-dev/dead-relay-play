@@ -1,6 +1,6 @@
 import { environmentId, validEnvironment } from "./environments.js?v=env1";
 import { relayRoom } from "./relay.js?v=room30";
-import { tools } from "./game.js?v=ai2";
+import { tools } from "./game.js?v=campaign1";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const token = (n) =>

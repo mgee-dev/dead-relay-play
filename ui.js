@@ -1,3 +1,6 @@
+import { chapters, chapterById, missionById } from "./campaign-data.js?v=campaign1";
+import { campaignStore, evaluateMission, nextMission, validateCampaign, unlocked } from "./campaign-progress.js?v=campaign1";
+import { campaignMarkup, campaignResultMarkup, missionObjectives } from "./campaign-view.js?v=campaign1";
 import { environments, environmentId, rerollEnvironment } from "./environments.js?v=env1";
 import { roundCue } from "./round-cues.js?v=env1";
 import { roundVisual } from "./round-visual.js?v=env1";
@@ -8,7 +11,7 @@ import {
   historyStore,
   historyPackets,
   historyReceiver,
-} from "./match-history.js?v=env1";
+} from "./match-history.js?v=campaign1";
 import {
   historyList,
   historyNotice,
@@ -16,14 +19,14 @@ import {
   bindMatchLog,
   detailedMarkup,
   paintWinChart,
-} from "./history-view.js?v=env1";
-import { room, guestView, readView, validCode } from "./online.js?v=env1";
+} from "./history-view.js?v=campaign1";
+import { room, guestView, readView, validCode } from "./online.js?v=campaign1";
 import { createMotion } from "./motion.js?v=env1-shutters";
-import { mountReplay } from "./replay-view.js?v=env1";
+import { mountReplay } from "./replay-view.js?v=campaign1";
 import { itemVisual } from "./item-visual.js?v=items2";
 import { receivedItem } from "./item-cues.js?v=items2";
-import { start, act, bot } from "./game.js?v=ai2";
-import { help, turnPanel } from "./turn.js?v=ai2";
+import { start, act, bot } from "./game.js?v=campaign1";
+import { help, turnPanel } from "./turn.js?v=campaign1";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, sound, pulseSound } from "./audio.js?v=replay1";
 import {
@@ -32,7 +35,7 @@ import {
   saveLifetime,
   recordLifetime,
   lifetimeReport,
-} from "./lifetime.js?v=ai2";
+} from "./lifetime.js?v=campaign1";
 import {
   maxPresets,
   presetFields,
@@ -49,6 +52,8 @@ try {
 }
 let lifetime = loadLifetime(statsStorage);
 const histories = historyStore(statsStorage);
+const campaign = campaignStore(statsStorage);
+let campaignChapter, campaignView;
 let lastSavedMatch;
 const historyFilters = {
   mode: "",
@@ -64,7 +69,13 @@ function recordCompletion(r) {
   if (r.history && r.matchId !== lastSavedMatch) {
     lastSavedMatch = r.matchId;
     histories.add(r.history);
+    if (r.campaign) {
+      const mission = missionById.get(r.campaign.mission);
+      r.campaignResult = evaluateMission(mission, r.history);
+      campaign.finish(mission.id, r.campaignResult);
+    }
   }
+  if (r.campaign) return;
   if (statsSaved) lifetime = loadLifetime(statsStorage);
   const next = recordLifetime(lifetime, r, link && !link.host ? "two" : "one");
   if (next === lifetime) return;
@@ -125,7 +136,7 @@ function apply() {
   } catch {
     /* Storage may be blocked. */
   }
-  presentScene(replay ? replay.tableState() : game);
+  presentScene(replay ? replay.tableState() : game ?? campaignView);
 }
 function presentScene(view) {
   scene?.update(o, view);
@@ -528,6 +539,7 @@ window.addEventListener("pageshow", (e) => {
 });
 
 function menu() {
+  campaignView = null;
   roundController?.abort();
   roundController=null;
   main.inert=false;
@@ -548,6 +560,7 @@ function menu() {
     '<h1 id="game-title" aria-label="Dead Relay">Dead<span>Relay</span></h1>' +
     '<nav class="mode-list" aria-label="Game modes">' +
     [
+      ["campaign", "Campaign", "Restore five isolated relay facilities"],
       ["solo", "Singleplayer", "Choose a robotic opponent"],
       ["shared", "Pass &amp; Play", "Two players on one device"],
       ["online", "Online 1v1", "Host or join a relay room"],
@@ -676,6 +689,90 @@ function lifetimePage() {
   window.scrollTo(0, 0);
   focusPanel();
 }
+
+function showCampaign(chapterId) {
+  if (match || replay) menu();
+  campaignChapter = chapterById.has(chapterId) ? chapterId : missionById.get(campaign.progress.selected).chapter;
+  const chapter = chapterById.get(campaignChapter);
+  campaignView = { environment:chapter.environment, opponent:chapter.opponent, hand:[], players:[], replay:true };
+  main.innerHTML = campaignMarkup(campaign.progress, chapters, campaignChapter, campaign.status);
+  presentScene(campaignView);
+  window.scrollTo(0, 0);
+  focusPanel();
+}
+function launchCampaign(id) {
+  const mission = missionById.get(id);
+  if (!mission || !unlocked(campaign.progress,id) || link || (match && match.phase !== "end")) return;
+  if (!campaign.attempt(id)) return;
+  campaignView = null;
+  clearTimeout(timer);
+  $("output").textContent = "";
+  modal.close();
+  match = {
+    ...mission.config,
+    opponent: mission.opponent, opponentChoice: mission.opponent,
+    environment: mission.environment, environmentChoice: mission.environment,
+    difficulty: mission.difficulty,
+    campaign: { chapter: mission.chapter, mission: id },
+    players: [
+      { id: "one", name: "Operator", ai: false },
+      { id: "two", name: opponents[mission.opponent].name, ai: true },
+    ],
+  };
+  return restart();
+}
+function campaignAction(op,id) {
+  if (op === "campaign") return showCampaign();
+  if (op === "campaign-chapter") return showCampaign(id);
+  if (op === "campaign-mission") {
+    if (!campaign.select(id)) return;
+    showCampaign(missionById.get(id).chapter);
+    $("#campaign-brief")?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (op === "campaign-continue") {
+    const mission = nextMission(campaign.progress);
+    campaign.select(mission.id);
+    return showCampaign(mission.chapter);
+  }
+  if (op === "campaign-start") return launchCampaign(id);
+  if (op === "campaign-objectives") {
+    const mission = missionById.get(match?.campaign?.mission);
+    if (mission) popup(mission.title, missionObjectives(mission));
+    return;
+  }
+  if (op === "campaign-export") return downloadJson("dead-relay-campaign.json",campaign.progress);
+  if (op === "campaign-reset" && confirm("Reset campaign progress, ratings and recovered records in this browser?")) {
+    campaign.reset();
+    showCampaign();
+    toast("Campaign progress reset.");
+  }
+  if (op === "campaign-import") {
+    popup("Import campaign progress",
+      '<label>Campaign JSON <input type="file" accept=".json,application/json"></label><p id="campaign-import-status" role="status"></p>');
+    modal.querySelector("input").onchange = async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      let value;
+      try {
+        if (file.size <= 131072) value = validateCampaign(JSON.parse(await file.text()));
+      } catch {
+        // The imported save is invalid or unreadable.
+      }
+      if (!modal.open || !event.target.isConnected) return;
+      if (!value) {
+        $("#campaign-import-status").textContent = "This file is not a valid campaign save.";
+        return;
+      }
+      if (!modal.open || !confirm("Replace the campaign progress in this browser with this save?")) return;
+      campaign.import(value);
+      modal.close();
+      showCampaign();
+      toast("Campaign progress imported.");
+    };
+  }
+}
+
 function openHistory() {
   main.innerHTML =
     '<section class="panel terminal match-history"><div class="row panel-nav"><small class="terminal-label">Records / Local</small>' +
@@ -1179,7 +1276,7 @@ function entry(op) {
 function restart() {
   rerollEnvironment(match);
   rerollOpponent(match);
-  start(match);
+  start(match, { initial: missionById.get(match.campaign?.mission)?.initial });
   beginHistory(match);
   if (link?.host) publishState(true);
   match.covered = match.shared;
@@ -1277,8 +1374,9 @@ function matchView(r) {
 }
 function render(routed = false, holdBot = false) {
   clearTimeout(botTimer);
-  const r = match,
-    g = matchView(r);
+  const r = match;
+  recordCompletion(r);
+  const g = matchView(r);
   if (
     !routed &&
     game &&
@@ -1297,7 +1395,6 @@ function render(routed = false, holdBot = false) {
     toast("Pulse · " + g.last);
   }
   game = g;
-  recordCompletion(r);
   const restore = main.contains(document.activeElement);
   draw(g);
   const heading = main.querySelector("h2");
@@ -1391,6 +1488,7 @@ function itemSummary(g) {
   );
 }
 function draw(g) {
+  const mission = missionById.get(g.campaign?.mission);
   const me = g.players.find((x) => x.id === g.you),
     end = g.phase === "end",
     turn = g.turn === g.you && !end;
@@ -1451,7 +1549,9 @@ function draw(g) {
   const hasHistory =
     end && histories.list().some((record) => record.id === g.matchId);
   const title = g.roundChanging ? "Preparing relay" : end
-    ? g.shared
+    ? mission
+      ? won ? "Mission complete" : "Mission incomplete"
+      : g.shared
       ? g.winner + " wins"
       : won
         ? "Victory"
@@ -1465,6 +1565,7 @@ function draw(g) {
       ? "match-result " + (won || g.shared ? "won" : "lost")
       : "terminal-hud") +
     '"><div class="hud-header"><div><small class="terminal-label">' +
+    (mission ? mission.title + " · " : "") +
     (end ? "Match complete" : "Round " + String(g.round).padStart(2, "0")) +
     "</small><h2>" +
     title +
@@ -1473,17 +1574,20 @@ function draw(g) {
       ? ""
       : '<div class="row panel-nav">' +
         btn("help", "Help") +
+        (mission ? btn("campaign-objectives", "Objectives") : "") +
         btn("history", "Log") +
         btn("leave", "Leave") +
         "</div>") +
     "</div>" +
-    (end && !g.shared
+    (end && !g.shared && !mission
       ? '<p class="result-winner">' + g.winner + " kept their grid online.</p>"
       : "") +
     seats +
     (end
-      ? '<div class="result-actions">' +
-        (link && !link.host
+      ? (mission ? campaignResultMarkup(g) : "") + '<div class="result-actions">' +
+        (mission ? btn("campaign-start", won ? "Replay mission" : "Retry mission", "hot", mission.id)+
+          (g.campaignResult?.stars ? btn("campaign-continue","Continue Campaign") : "") +
+          btn("campaign","Campaign") : link && !link.host
           ? '<p role="status">Waiting for the host to start a rematch.</p>'
           : btn("reset", "Rematch", "hot")) +
         btn(
@@ -1527,6 +1631,7 @@ document.onclick = async (e) => {
   sound(o);
   const { op, id } = b.dataset;
   if (!op) return;
+  if (op.startsWith("campaign")) return campaignAction(op,id);
   if (op === "online") return onlineMenu();
   if (op === "relay") return entry(op);
   if (op === "cancel") {

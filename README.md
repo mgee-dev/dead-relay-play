@@ -45,3 +45,5 @@ See the [item animation guide](docs/item-animations.md) for activation timings, 
 See the [round transition guide](docs/round-transitions.md) for settings, captures and browser measurements.
 
 See the [Environment Engine guide](docs/environment-engine.md) for selection, compatibility rendering, and room benchmarks.
+
+See the [campaign guide](docs/campaign-engine.md) for chapter progression, local saves, captures and balance measurements.
