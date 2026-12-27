@@ -1,3 +1,4 @@
+import { remainingItems } from "./item-cues.js?v=items2";
 import { opponents, opponentId } from "./opponents.js?v=robots1";
 export function createMotion() {
   const root = document.querySelector("#scene");
@@ -61,8 +62,12 @@ export function createMotion() {
   }
   document.addEventListener("visibilitychange", schedule);
   const props = document.createElement("div");
+  const status = document.createElement("div");
+  status.className = "item-stage-status";
+  status.setAttribute("aria-hidden", "true");
   props.className = "table-props";
   root.replaceChildren(canvas, props);
+  props.append(status);
   root.classList.add("motion");
   const syncProps = () => {
     props.style.width = canvas.offsetWidth + "px";
@@ -120,6 +125,11 @@ export function createMotion() {
       chosen = null;
       sheet = idle = null;
     },
+    consumeShield(near) {
+      status
+        .querySelector('[data-shield="' + (near ? "near" : "far") + '"]')
+        ?.remove();
+    },
     pulsePath(near) {
       if (!loaded) return;
       const rect = canvas.getBoundingClientRect();
@@ -158,7 +168,17 @@ export function createMotion() {
         previousPhase = g?.phase;
         previousRound = g?.round ?? 0;
       }
-      props.replaceChildren();
+      props.replaceChildren(status);
+      status.replaceChildren();
+      const state = remainingItems(g);
+      for (const [key, on] of Object.entries(state)) {
+        if (!on) continue;
+        const mark = document.createElement("i");
+        mark.className = "item-stage-" + key;
+        if (key === "near" || key === "far") mark.dataset.shield = key;
+        if (key === "jammer") mark.classList.add("item-stage-at-" + on);
+        status.append(mark);
+      }
       if (g?.phase === "play" && !g.covered) {
         [...new Set(g.hand)].forEach((name, i) => {
           const img = new Image();

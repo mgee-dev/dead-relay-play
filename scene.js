@@ -1,3 +1,4 @@
+import { createItemScene } from "./item-scene.js?v=items2-reset";
 import { createRobot } from "./robot-models.js?v=graphics2";
 import {
   createSurfaces,
@@ -248,6 +249,8 @@ export function create(options) {
   hub.position.z = 0.28;
   const node = (...args) => mesh(hub, ...args);
   const lamp = new T.MeshBasicMaterial({ color: 0x92d9be });
+  const idleCore = lamp.color.clone(),
+    idleCoil = new T.Color(0x609788);
   const stationColors = [new T.Color(0xffb47b), new T.Color(0x7cdbc9)];
   const gridLamps = stationColors.map(
     (color) => new T.MeshBasicMaterial({ color }),
@@ -471,14 +474,14 @@ export function create(options) {
   spill.rotation.x = -Math.PI / 2;
   spill.visible = false;
   hub.add(spill);
-  let itemLightUntil = 0,
-    pulsePhase,
+  let pulsePhase,
     disposed = false,
     framing = 0,
     frameTarget = 0;
   const accent = new T.PointLight(0x75baa9, 0, 3.1);
   accent.position.set(0, 0.66, 0.53);
   s.add(accent);
+  const items = createItemScene(hub, models, accent);
   pool.visible = false;
   const root = canvas.parentElement;
   function resize() {
@@ -567,7 +570,7 @@ export function create(options) {
     console.pose(still ? 0 : t, strength, pulse.spillLight.color, low);
     const phase = still ? 0 : (t % 5000) / 5000;
     const breath = Math.sin(phase * Math.PI * 2);
-    rotor.rotation.y = still ? 0 : t * 0.00028;
+    rotor.rotation.y = still ? 0 : t * 0.00028 + items.spin;
     core.rotation.y = still ? 0 : t * 0.00072;
     core.position.y = 0.78 + 0.045 * breath;
     robot.pose(t, still, low);
@@ -575,15 +578,10 @@ export function create(options) {
     fine.visible = quality === "Ultra";
     pool.visible = quality !== "Low";
     if (!pulsePhase) {
-      const itemFade = Math.max(0, (itemLightUntil - t) / 570);
-      spill.visible = itemFade > 0 && !opt["Low performance"] && !still;
-      accent.color.copy(spill.material.color);
-      accent.intensity = still || low ? 0 : itemFade * 3.7;
-      if (spill.visible) {
-        spill.position.set(0, 0.08, 0);
-        spill.scale.set(3.55, 3.55, 1);
-        spill.material.opacity = itemFade * 0.22;
-      }
+      lamp.color.copy(idleCore).lerp(items.relayTint, items.relayStrength);
+      coil.material.color
+        .copy(idleCoil)
+        .lerp(items.relayTint, items.relayStrength);
     }
     r.render(s, cam);
     canvas.dataset.rendered = "true";
@@ -604,7 +602,6 @@ export function create(options) {
     drawPulse(frame, near, hit) {
       if (disposed) return;
       pulse.draw(frame, near, hit, quality ?? "High");
-      accent.intensity = 0;
       const phaseChanged = frame?.phase !== pulsePhase;
       pulsePhase = frame?.phase;
       const light = pulse.spillLight;
@@ -622,22 +619,15 @@ export function create(options) {
     react(kind) {
       robot.react(kind);
     },
-    itemLight(name) {
-      if (!name) {
-        itemLightUntil = 0;
-        accent.intensity = 0;
-        spill.visible = false;
-        dirty = true;
-        return;
-      }
-      spill.material.color.set(
-        name === "Amplifier"
-          ? 0xe6a45a
-          : name === "Inverter"
-            ? 0xc19aff
-            : 0x72c8d0,
-      );
-      itemLightUntil = performance.now() + 570;
+    drawItem(frame) {
+      if (disposed) return;
+      if (!items.draw(frame, quality ?? "High")) return;
+      dirty = true;
+      draw(performance.now(), !frame);
+    },
+    consumeShield(near) {
+      items.consumeShield(near);
+      dirty = true;
     },
     pulsePath(near) {
       if (!canvas.dataset.rendered) return;
@@ -660,6 +650,7 @@ export function create(options) {
       r.setAnimationLoop(null);
       removeEventListener("resize", resize);
       pulse.dispose();
+      items.reset();
       robot.dispose();
       key.shadow.dispose();
       disposeGraphics(s);
@@ -703,6 +694,7 @@ export function create(options) {
     update(o, g) {
       dirty = true;
       shadowDirty = true;
+      items.update(g);
       const selected = opponentId(g?.opponent);
       if (selected !== identity) {
         robot.dispose();
@@ -727,13 +719,11 @@ export function create(options) {
         previousPhase = g?.phase;
       }
 
-      lamp.color.set(
+      idleCore.set(
         g?.mult === 2 ? 0xeeb371 : g?.inverted ? 0xb998df : 0x92d9be,
       );
       for (let i = 0; i < gridLamps.length; i++)
-        gridLamps[i].color.copy(
-          g?.mult === 2 || g?.inverted ? lamp.color : stationColors[i],
-        );
+        gridLamps[i].color.copy(stationColors[i]);
       frameTarget = g ? 0 : 1;
       opt = { ...o };
       const nextQuality = graphicsQuality(o);

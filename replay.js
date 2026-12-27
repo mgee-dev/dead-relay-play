@@ -13,6 +13,7 @@ export function buildReplay(record) {
     combo: [],
     mult: 1,
     inverted: false,
+    skip: false,
     winner: null,
   };
   const frames = [initial];
@@ -33,10 +34,12 @@ export function buildReplay(record) {
       frame.combo = [];
       frame.mult = 1;
       frame.inverted = false;
+      frame.skip = false;
       if (event.kind === "round") rounds.push(frames.length);
     } else if (event.kind === "item") {
       frame.combo = [...last.combo, event.item];
       if (event.item === "Shield") frame.shields[event.actor] = true;
+      if (event.item === "Jammer") frame.skip = true;
       if (event.item === "Amplifier") frame.mult = 2;
       if (event.item === "Inverter") frame.inverted = true;
       actions.push(frames.length);
@@ -44,11 +47,13 @@ export function buildReplay(record) {
       if (event.blocked) frame.shields[event.target] = false;
       frame.mult = 1;
       frame.inverted = false;
+      frame.skip = false;
       actions.push(frames.length);
     } else if (event.kind === "end") {
       frame.winner = record.winner;
       frame.mult = 1;
       frame.inverted = false;
+      frame.skip = false;
     }
     frames.push(frame);
   }

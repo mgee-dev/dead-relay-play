@@ -1,3 +1,7 @@
+import { Group, PointLight } from "./three/three.module.min.js";
+import { createItemScene } from "./item-scene.js";
+import { itemCues, itemFrame, receivedItem, remainingItems } from "./item-cues.js";
+import { itemPose, itemSignals } from "./item-kinetics.js";
 import { graphicsPresets, graphicsQuality } from "./graphics-quality.js";
 import { decide, evaluate, observe } from "./ai/evaluate.js";
 import { legalActions, itemOutcomes } from "./ai/actions.js";
@@ -1508,4 +1512,194 @@ test("graphics preferences migrate without enabling Ultra and keep explicit choi
   assert.equal(graphicsQuality({ "Graphics quality": { toString: "invalid" } }), "High");
   assert.equal(graphicsPresets.Low.shadow, 0);
   assert.ok(graphicsPresets.Ultra.texture > graphicsPresets.High.texture);
+});
+
+test("item cues keep outcomes and stolen identities out of pre-commit frames", () => {
+  for (const [name, cue] of Object.entries(itemCues)) {
+    assert.ok(cue.ms >= 600 && cue.ms <= 1200);
+    const actor = { name, near: true, actor: "Host" };
+    const success = { change: 2, stolen: "Shield", detail: "Scan · Surge" };
+    const failure = { change: -1, stolen: "Amplifier", detail: "Scan · Clear" };
+    assert.deepEqual(
+      itemFrame(actor, cue.commit - 0.01, success),
+      itemFrame(actor, cue.commit - 0.01, failure),
+    );
+    assert.equal(
+      itemFrame(actor, cue.commit - 0.01, success).outcome,
+      undefined,
+    );
+    assert.equal(itemFrame(actor, cue.commit, success).outcome, success);
+  }
+  assert.equal(
+    receivedItem(["Steal", "Shield"], ["Shield", "Shield"]),
+    "Shield",
+  );
+  assert.equal(receivedItem(["Steal"], ["Steal"]), "Steal");
+  assert.equal(receivedItem(["Shield"], ["Shield", "Amplifier"]), undefined);
+});
+
+test("item trajectories and signal buffers are finite on both sides at all quality tiers", () => {
+  for (const [name, { commit }] of Object.entries(itemCues)) {
+    for (const near of [true, false])
+      for (const tier of ["Low", "High", "Ultra"]) {
+        for (const t of [0, 0.25, 0.5, commit, 0.85, 0.98, 1]) {
+          const frame = itemFrame({ name, near }, t, { change: -1 });
+          const pose = itemPose(frame, [2, 0, 1], tier === "Low");
+          assert.ok(pose.position.every(Number.isFinite));
+          let size = 0;
+          itemSignals(frame, pose, tier, (a, b, opacity) => {
+            size++;
+            assert.ok([...a, ...b, opacity].every(Number.isFinite));
+          });
+          assert.ok(size <= 112);
+        }
+      }
+  }
+  for (const near of [true, false]) {
+    const start = itemPose(
+      itemFrame({ name: "Steal", near }, 0.06, {}),
+      [],
+      false,
+    ).position;
+    const end = itemPose(
+      itemFrame({ name: "Steal", near }, 0.8, {}),
+      [],
+      false,
+    ).position;
+    assert.equal(Math.sign(end[2]), near ? 1 : -1);
+    assert.equal(Math.sign(start[2]), -Math.sign(end[2]));
+  }
+});
+
+test("persistent effects follow the current perspective and replay turn boundaries", () => {
+  const view = {
+    phase: "play",
+    you: "one",
+    turn: "two",
+    skip: true,
+    mult: 2,
+    inverted: true,
+    players: [
+      { id: "one", shield: false },
+      { id: "two", shield: true },
+    ],
+  };
+  assert.deepEqual(remainingItems(view), {
+    near: false,
+    far: true,
+    amp: true,
+    invert: true,
+    jammer: "near",
+  });
+  assert.deepEqual(remainingItems({ ...view, you: "two" }), {
+    near: true,
+    far: false,
+    amp: true,
+    invert: true,
+    jammer: "far",
+  });
+  assert.deepEqual(remainingItems({ ...view, phase: "end" }), {
+    near: false,
+    far: false,
+    amp: false,
+    invert: false,
+    jammer: null,
+  });
+  const r = match(["Shield", "Jammer"], [false, true]);
+  r.players[1].hp = 1;
+  beginHistory(r, 10);
+  assert.equal(play(r, "Jammer"), true);
+  assert.equal(play(r, "Shield"), true);
+  assert.equal(play(r, "Route"), true);
+  const replay = buildReplay(r.history);
+  assert.equal(
+    replay.frames.find((f) => f.event?.item === "Jammer").skip,
+    true,
+  );
+  assert.equal(
+    replay.frames.find((f) => f.event?.item === "Shield").skip,
+    true,
+  );
+  assert.equal(
+    replay.frames.find((f) => f.event?.kind === "pulse").skip,
+    false,
+  );
+});
+
+test("cached item transforms survive 60 replay activations per item, including seeks and cancellations", async () => {
+  const hub = new Group();
+  const names = ["Spyglass", "Discard"];
+  const models = Object.fromEntries(
+    names.map((name) => {
+      const body = new Group();
+      body.name = name;
+      body.position.set(1, 2, 3);
+      body.rotation.y = 0.15;
+      body.visible = false;
+      for (let i = 0; i < 4; i++) {
+        const part = new Group();
+        part.position.set(i, i + 0.3, -i);
+        part.rotation.set(0.2, i * 0.1, -0.3, "ZXY");
+        part.scale.set(1, 0.5, 2);
+        body.add(part);
+      }
+      return [name, body];
+    }),
+  );
+  const scene = createItemScene(hub, models, new PointLight());
+  const transforms = (body) =>
+    [body, ...body.children].map((part) => [
+      part.position.toArray(),
+      part.rotation.toArray(),
+      part.scale.toArray(),
+    ]);
+  for (const name of names) {
+    const initial = transforms(models[name].clone());
+    const cue = { name, near: true };
+    const track = {
+      frames: [{}, { event: { kind: "item", item: name } }],
+      actions: [1],
+      rounds: [0],
+    };
+    let finish, animated;
+    const replay = replayController(track, {
+      paint() {},
+      animate(_frame, _speed, signal, arrive) {
+        scene.draw(itemFrame(cue, 0.56, {}), "High");
+        return new Promise((resolve) => {
+          signal.addEventListener(
+            "abort",
+            () => {
+              scene.reset();
+              resolve();
+            },
+            { once: true },
+          );
+          finish = () => {
+            scene.draw(itemFrame(cue, 1, {}), "High");
+            scene.draw(null);
+            arrive();
+            resolve();
+          };
+        });
+      },
+    });
+    for (let n = 0; n < 60; n++) {
+      replay.play();
+      await flushReplay();
+      const body = hub.getObjectByName(name);
+      const pose = transforms(body);
+      assert.notDeepEqual(pose.slice(1), initial.slice(1));
+      if (n === 0) animated = pose;
+      else assert.deepEqual(pose, animated);
+      if (n % 3 === 0) replay.seek(1);
+      else if (n % 3 === 1) replay.pause();
+      else finish();
+      await flushReplay();
+      assert.equal(replay.playing, false);
+      assert.equal(body.visible, false);
+      assert.deepEqual(transforms(body), initial);
+    }
+    replay.dispose();
+  }
 });
