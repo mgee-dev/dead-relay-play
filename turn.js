@@ -1,4 +1,4 @@
-import { canChain } from "./game.js?v=itemweights2";
+import { canChain } from "./game.js?v=matches1";
 const items = {
   "Repair Pack": [
     "Restore 1 power",

@@ -1,5 +1,5 @@
 import { relayRoom } from "./relay.js?v=room30";
-import { tools } from "./game.js?v=itemweights2";
+import { tools } from "./game.js?v=matches1";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const token = (n) =>

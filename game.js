@@ -1,3 +1,4 @@
+import { captureAction, historyItems } from "./match-history.js?v=matches1";
 function rand(n) {
   const bound = 2 ** 32 - (2 ** 32 % n);
   const v = new Uint32Array(1);
@@ -6,16 +7,7 @@ function rand(n) {
   } while (v[0] >= bound);
   return v[0] % n;
 }
-const tools = [
-  "Spyglass",
-  "Discard",
-  "Jammer",
-  "Inverter",
-  "Steal",
-  "Shield",
-  "Amplifier",
-  "Repair Pack",
-];
+const tools = historyItems.filter((item) => item !== "Unstable Battery");
 // Base refill shares sum to 95; the separate battery roll supplies the other 5%.
 const refillWeights = {
   Spyglass: 14,
@@ -155,6 +147,7 @@ function deal(r) {
 function start(r) {
   Object.assign(r, {
     phase: "play",
+    history: null,
     matchId: Array.from(crypto.getRandomValues(new Uint32Array(4)),
       (n) => n.toString(16).padStart(8, "0")).join(""),
     round: 0,
@@ -212,6 +205,9 @@ export function canChain(r, peek, action) {
   return true;
 }
 function act(r, p, action, target, random = rand) {
+  return captureAction(r, p, action, target, () => applyAction(r, p, action, target, random));
+}
+function applyAction(r, p, action, target, random) {
   if (r.phase !== "play" || p.id !== r.turn || !p.hp) return false;
   const q = living(r).find((x) => x.id === target);
   if (action !== "Route") {
