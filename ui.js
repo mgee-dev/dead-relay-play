@@ -27,7 +27,7 @@ import { mountReplay } from "./replay-view.js?v=item-engine";
 import { itemVisual } from "./item-visual.js?v=item-engine";
 import { receivedItem } from "./item-cues.js?v=item-engine";
 import { start, act, bot } from "./game.js?v=item-review";
-import { help, turnPanel } from "./turn.js?v=item-engine";
+import { help, itemRarity, turnPanel } from "./turn.js?v=item-rarity";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, sound, pulseSound } from "./audio.js?v=replay1";
 import {
@@ -1823,11 +1823,7 @@ document.onclick = async (e) => {
               "<p><em>" +
               a +
               "</em>" +
-              (a === "Shield"
-                ? " (Uncommon)"
-                : a === "Unstable Battery"
-                  ? " (Rare)"
-                  : "") +
+              (itemRarity[a] ? " (" + itemRarity[a] + ")" : "") +
               " · " +
               v +
               "</p>",

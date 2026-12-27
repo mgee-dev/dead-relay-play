@@ -62,6 +62,15 @@ export const help = Object.fromEntries(
   Object.entries(items).map(([k, [text]]) => [k, text]),
 );
 
+export const itemRarity = Object.freeze({
+  Shield: "Uncommon",
+  "Unstable Battery": "Rare",
+  Spectrum: "Uncommon",
+  Equilibrium: "Rare",
+  Delay: "Rare",
+  Generator: "Very rare",
+});
+
 export function turnPanel(g, me, turn, btn) {
   const rivals = g.players.filter((p) => p.hp && p !== me);
   const grid = {
@@ -146,6 +155,7 @@ export function turnPanel(g, me, turn, btn) {
       '</small></div><div class="gear">';
     for (const a of new Set(g.hand)) {
       const [desc, path] = items[a];
+      const rarity = itemRarity[a];
       const count = g.hand.filter((x) => x === a).length;
       const blocked = allowsItem(g, grid, a)
         ? ""
@@ -177,11 +187,7 @@ export function turnPanel(g, me, turn, btn) {
           '"/></svg><span>' +
           a +
           (count > 1 ? " ×" + count : "") +
-          (a === "Shield"
-            ? '<span class="item-rarity">Uncommon</span>'
-            : a === "Unstable Battery"
-              ? '<span class="item-rarity">Rare</span>'
-              : "") +
+          (rarity ? '<span class="item-rarity">' + rarity + "</span>" : "") +
           "<i>" +
           (blocked ||
             (a === "Unstable Battery" && me.hp === 1
@@ -190,11 +196,7 @@ export function turnPanel(g, me, turn, btn) {
           "</i></span>",
         a === "Spyglass" || a === "Repair Pack"
           ? "glass"
-          : a === "Unstable Battery"
-            ? "rare"
-            : a === "Shield"
-              ? "uncommon"
-              : "",
+          : rarity?.toLowerCase().replace(" ", "-") ?? "",
         a,
         !!blocked,
       );

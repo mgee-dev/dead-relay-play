@@ -555,6 +555,9 @@ main {
 .gear .rare {
   border-color: #957042;
 }
+.gear .very-rare {
+  border-color: #b68a54;
+}
 .item-rarity {
   font: 600 9px var(--mono);
   text-transform: uppercase;
@@ -564,6 +567,9 @@ main {
 }
 .rare .item-rarity {
   color: var(--amber);
+}
+.very-rare .item-rarity {
+  color: #efc078;
 }
 .gear button:disabled {
   background: #171c1e;
