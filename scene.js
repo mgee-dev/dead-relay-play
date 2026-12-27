@@ -539,6 +539,12 @@ export function create() {
       draw(performance.now(), phaseChanged);
     },
     itemLight(name) {
+      if (!name) {
+        itemLightUntil = 0;
+        spill.visible = false;
+        dirty = true;
+        return;
+      }
       spill.material.color.set(
         name === "Amplifier"
           ? 0xe6a45a

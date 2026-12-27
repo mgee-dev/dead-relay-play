@@ -1552,3 +1552,145 @@ dialog:has(.completed-log) {
 .timeline-key {
   font-size: 12px;
 }
+
+/* Replay shares the chamber and the live activation layer. Its controls stay
+   interactive throughout playback so a seek can cancel the current effect. */
+#impact[data-replay] {
+  pointer-events: none;
+  background: none;
+}
+.replay-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 86px;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+.replay-options label,
+.replay-scrubber {
+  color: var(--muted);
+  font-size: 12px;
+}
+.replay-options select {
+  color: var(--ink);
+}
+.replay-seats .replay-shield {
+  color: var(--shield);
+}
+.replay-readout {
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-left: 2px solid var(--amber);
+  background: var(--surface);
+}
+.replay-readout small {
+  display: block;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+.replay-readout p {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#replay-combo {
+  color: var(--amber);
+}
+.replay-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 8px;
+}
+.replay-controls button {
+  padding: 5px 4px;
+  font-size: 12px;
+}
+.replay-controls button:disabled {
+  opacity: 0.5;
+}
+.replay-scrubber {
+  display: block;
+  margin-top: 9px;
+}
+#replay-count {
+  float: right;
+  font: 12px var(--mono);
+}
+#replay-seek {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+}
+.replay-timeline {
+  position: relative;
+  max-height: 170px;
+  overflow: auto;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-block: 1px solid var(--line);
+}
+.replay-timeline button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(62px, 1fr) auto;
+  gap: 1px 6px;
+  padding: 4px 7px;
+  border-width: 0 0 1px;
+  border-color: var(--line);
+  background: var(--surface);
+  text-align: left;
+}
+.replay-timeline button:focus-visible {
+  outline-offset: -2px;
+}
+.replay-timeline button[aria-current] {
+  box-shadow: inset 2px 0 var(--amber);
+  background: #32291f;
+}
+.replay-timeline small {
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.replay-marker {
+  font: 700 12px var(--mono);
+  overflow-wrap: anywhere;
+}
+.replay-timeline-note {
+  grid-column: 1 / -1;
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12px;
+}
+.replay-panel [data-kind="clear"],
+.replay-panel [data-kind="restore"] {
+  color: var(--clear);
+}
+.replay-panel [data-kind="surge"] {
+  color: var(--surge);
+}
+.replay-panel [data-kind="shield"] {
+  color: var(--shield);
+}
+.replay-panel [data-kind="round"],
+.replay-panel [data-kind="end"] {
+  color: var(--amber);
+}
+.replay-note {
+  margin: 7px 0 0;
+  font-size: 12px;
+}
+.replay-log-selected {
+  background: #32291f;
+}
+.replay-log-actions {
+  margin-bottom: 8px;
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .replay-panel .replay-options {
+    margin-bottom: 4px;
+  }
+  .replay-panel .replay-readout {
+    margin-top: 4px;
+  }
+}

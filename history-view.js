@@ -93,6 +93,9 @@ export function historyList(records, filters) {
         '<button data-op="review-match" data-id="' +
         r.id +
         '">Match Log</button>' +
+        '<button data-op="watch-replay" data-id="' +
+        r.id +
+        '">Watch Replay</button>' +
         '<button data-op="delete-match" data-id="' +
         r.id +
         '" class="danger-action">Delete</button></div></li>'
@@ -153,7 +156,7 @@ export function historyNotice(temporary) {
         " completed matches, within a 2 MiB history budget.";
 }
 
-function eventText(e, r) {
+export function eventText(e, r) {
   const name = (i) => escape(r.players[i]);
   switch (e.kind) {
     case "round":
@@ -408,6 +411,9 @@ export function matchLogMarkup(r, temporary) {
     formatDate.format(r.endedAt) +
     (temporary ? " · Available in this tab. Export to keep a copy." : "") +
     "</p>" +
+    '<div class="result-actions replay-log-actions"><button class="hot" data-op="watch-replay" data-id="' +
+    r.id +
+    '">Watch Replay</button></div>' +
     analysis(r) +
     '<div class="log-filters">' +
     (r.perspective === null
@@ -440,7 +446,7 @@ export function matchLogMarkup(r, temporary) {
   );
 }
 
-export function bindMatchLog(dialog, r) {
+export function bindMatchLog(dialog, r, replayIndex = -1) {
   const a = analyzeHistory(r);
   const chart = dialog.querySelector("#power-chart");
   chartData.set(chart, {
@@ -459,17 +465,19 @@ export function bindMatchLog(dialog, r) {
   const list = dialog.querySelector(".event-log"),
     count = dialog.querySelector("#log-count"),
     more = dialog.querySelector("#log-more");
-  let visible = 80;
+  let visible = Math.max(80, replayIndex + 1);
   function paint() {
     const view = r.perspective ?? Number(seat.value);
     const events = filterEvents(r, filter.value, view);
     list.innerHTML = events
       .slice(0, visible)
-      .map((e) => {
+      .map((e, i) => {
+        const selected = filter.value === "all" && i === replayIndex;
         const side = e.actor === view ? "local" : "rival";
         return (
           '<li class="event-row event-' +
           side +
+          (selected ? " replay-log-selected" : "") +
           '"><small>R' +
           e.round +
           " · T" +
@@ -510,6 +518,11 @@ export function bindMatchLog(dialog, r) {
     }
   };
   paint();
+  const selected = list.querySelector(".replay-log-selected");
+  if (selected) {
+    selected.tabIndex = -1;
+    selected.focus();
+  }
 }
 
 export function detailedMarkup(records) {

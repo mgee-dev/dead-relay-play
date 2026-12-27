@@ -11,14 +11,16 @@ import {
   bindMatchLog,
   detailedMarkup,
   paintWinChart,
-} from "./history-view.js?v=matches1";
+} from "./history-view.js?v=replay1";
 import { room, guestView, readView, validCode } from "./online.js?v=matches1";
 import { createMotion } from "./motion.js?v=chamber1";
+import { mountReplay } from "./replay-view.js?v=replay1";
+import { itemVisual } from "./item-visual.js?v=replay1";
 import { grab } from "./grab.js";
 import { start, act, bot } from "./game.js?v=matches1";
 import { help, turnPanel } from "./turn.js?v=matches1";
-import { pulseVisual } from "./pulse.js?v=cinema1";
-import { audio, sound, pulseSound } from "./audio.js?v=cinema1";
+import { pulseVisual } from "./pulse.js?v=replay1";
+import { audio, sound, pulseSound } from "./audio.js?v=replay1";
 import {
   emptyLifetime,
   loadLifetime,
@@ -96,7 +98,8 @@ if (matchMedia("(prefers-reduced-motion)").matches) o["Reduced motion"] = true;
 let scene,
   game,
   timer,
-  link = null;
+  link = null,
+  replay = null;
 function apply() {
   document.body.className = [
     o.Grain && !o["Low performance"] ? "grain" : "",
@@ -108,11 +111,14 @@ function apply() {
   } catch {
     /* Storage may be blocked. */
   }
-  scene?.update(o, game);
+  presentScene(replay ? replay.tableState() : game);
+}
+function presentScene(view) {
+  scene?.update(o, view);
   const room = $("#scene");
   room.classList.toggle(
     "critical",
-    !!game && game.phase === "play" && game.players.some((p) => p.hp <= 2),
+    !!view && view.phase === "play" && view.players.some((p) => p.hp <= 2),
   );
   room.classList.toggle("dust", !o["Low performance"] && !o["Reduced motion"]);
 }
@@ -127,7 +133,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=chamber1")
+  import("./scene.js?v=replay1")
     .then((m) => {
       scene = m.create();
       apply();
@@ -184,15 +190,7 @@ async function showItem(item) {
   if (playerItem && innerWidth <= 900) window.scrollTo(0, 0);
   screen.className = "resolving";
   screen.dataset.item = name;
-  const label = document.createElement("strong");
-  label.textContent =
-    actor +
-    " · " +
-    name +
-    (change != null ? "  " + (change > 0 ? "+" : "") + change + " power" : "");
-  const image = new Image();
-  image.alt = "";
-  image.src = icon(name);
+  const { image, label } = itemVisual({ name, actor, change }, icon);
   if (playerItem) {
     const source = scene?.pickup(name);
     if (source) {
@@ -354,6 +352,12 @@ function connectRoom(code) {
     error(reason) {
       queue.finally(() => {
         if (link !== session) return;
+        if (replay && match?.phase === "end") {
+          disconnect();
+          game = match = null;
+          toast("Room closed. Replay is available locally.");
+          return;
+        }
         disconnect();
         menu();
         popup(
@@ -386,6 +390,9 @@ function connectRoom(code) {
           pending = false;
           main.removeAttribute("aria-busy");
           $("#status").textContent = "Relay · Guest";
+          if (replay && next.phase === "end" && next.matchId === match?.matchId)
+            return;
+          stopReplay();
           modal.close();
           match = next;
           if (msg.start) game = null;
@@ -447,6 +454,7 @@ function publishState(start) {
   }
 }
 window.addEventListener("pagehide", () => {
+  replay?.pause();
   if (link) disconnect();
 });
 window.addEventListener("pageshow", (e) => {
@@ -454,6 +462,7 @@ window.addEventListener("pageshow", (e) => {
 });
 
 function menu() {
+  stopReplay();
   animating = false;
   screen.replaceChildren();
   screen.className = "";
@@ -619,8 +628,51 @@ function refreshMatchLogButton(id) {
     button?.dataset.id === id
   ) {
     button.disabled = false;
+    const watch = main.querySelector('[data-op="watch-replay"]');
+    if (watch?.dataset.id === id) watch.disabled = false;
     main.querySelector(".log-transfer")?.remove();
   }
+}
+function openMatchLog(record, index = -1) {
+  popup(
+    "Match Log",
+    '<div class="completed-log">' +
+      matchLogMarkup(record, histories.temporary(record.id)) +
+      "</div>",
+  );
+  bindMatchLog(modal, record, index);
+}
+function stopReplay() {
+  if (!replay) return;
+  replay.dispose();
+  replay = null;
+  presentScene(game);
+}
+function openReplay(record) {
+  if (replay || (match && match.phase !== "end") || !record.events.length)
+    return;
+  const fromResult = !!main.querySelector(".match-result");
+  const fromLog = modal.open && !!modal.querySelector(".completed-log");
+  modal.close();
+  window.scrollTo(0, 0);
+  replay = mountReplay(main, record, {
+    stage: $("#scene"),
+    screen,
+    options: o,
+    scene: () => scene,
+    showScene: presentScene,
+    icon,
+    error: () =>
+      toast("Replay paused. You can still seek through recorded events."),
+    exit(index) {
+      stopReplay();
+      if (fromResult && game?.phase === "end") {
+        draw(game);
+        focusPanel();
+      } else openHistory();
+      if (fromLog) openMatchLog(record, index - 1);
+    },
+  });
 }
 function downloadJson(filename, data) {
   const url = URL.createObjectURL(
@@ -1202,6 +1254,13 @@ function draw(g) {
           g.matchId ?? "",
           !hasHistory,
         ) +
+        btn(
+          "watch-replay",
+          "Watch Replay",
+          "log-action",
+          g.matchId ?? "",
+          !hasHistory,
+        ) +
         btn("leave", "Main menu") +
         "</div>" +
         (!hasHistory
@@ -1238,17 +1297,10 @@ document.onclick = async (e) => {
   }
   if (op === "lifetime") return lifetimePage();
   if (op === "match-history") return openHistory();
-  if (op === "review-match") {
+  if (op === "review-match" || op === "watch-replay") {
     const record = histories.list().find((r) => r.id === id);
     if (!record) return;
-    popup(
-      "Match Log",
-      '<div class="completed-log">' +
-        matchLogMarkup(record, histories.temporary(id)) +
-        "</div>",
-    );
-    bindMatchLog(modal, record);
-    return;
+    return op === "watch-replay" ? openReplay(record) : openMatchLog(record);
   }
   if (op === "export-history")
     return downloadJson("dead-relay-match-history.json", {
@@ -1345,6 +1397,7 @@ document.onclick = async (e) => {
     return render();
   }
   if (op === "settings") {
+    replay?.pause();
     popup(
       "Settings",
       [

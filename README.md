@@ -23,3 +23,7 @@ Run `node balance.mjs` for a seeded comparison of Classic, Quick match and Full 
 Detailed records are stored in this browser, separately from existing lifetime totals, settings and presets. New completions include a chronological action log, power progression and match rules. The history keeps up to 50 completed matches and approximately 2 MiB (one million UTF-16 characters), evicting older records first. If a record cannot be saved, it remains available in the current tab for review or export. Delete or export records from Match History. Detailed streaks and progression use retained records only and exclude Pass & Play from personal wins and losses.
 
 The host sends the completed record to the guest over the existing encrypted relay only after the result. Records never include hands, queued pulse order or private scan results. Both devices need the updated game to receive a detailed online record. Stay in the room until the Match Log button becomes available on the guest.
+
+## Watch a replay
+
+Choose **Watch Replay** from the result, Match History or a completed Match Log. The replay reconstructs the recorded grid state and effects locally. Use the timeline to seek to a recorded event, and switch perspectives to swap the near and far grids. Pause cancels an effect in progress at the last committed event. Earlier aggregate-only results have no replay. Replay pacing follows the speed setting because original action timing and private hands or scans were never recorded.
