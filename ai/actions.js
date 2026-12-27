@@ -1,9 +1,15 @@
-import { itemChoices } from "../rules.js?v=ai2";
+import {
+  consumeClues,
+  rotateClues,
+  spectrumMask,
+  spectrumOutcomes,
+} from "../intel.js?v=item-engine";
+import { itemChoices } from "../rules.js?v=item-engine";
 import {
   afterPulse,
   pulseOutcomes,
   rawSurgeChance,
-} from "./probability.js?v=ai2";
+} from "./probability.js?v=item-engine";
 
 export const routes = [
   Object.freeze({ name: "Route", target: "self" }),
@@ -35,16 +41,46 @@ export function itemOutcomes(view, name) {
       }));
     case "Discard":
       return pulseOutcomes(rawSurgeChance(view)).flatMap((removed) => {
-        const next = { ...after, ...afterPulse(view, removed.surge) };
+        const next = {
+          ...after,
+          ...afterPulse(view, removed.surge),
+          clues: consumeClues(view.clues, removed.surge),
+        };
         return pulseOutcomes(rawSurgeChance(next)).map(({ surge, weight }) => ({
           next: { ...next, peek: surge },
           weight: removed.weight * weight,
         }));
       });
+    case "Spectrum":
+      return spectrumOutcomes(view).map(({ surges, weight }) => ({
+        next: {
+          ...after,
+          clues: [...(view.clues ?? []), [spectrumMask, surges]],
+        },
+        weight,
+      }));
+    case "Delay":
+      return one({ peek: null, clues: rotateClues(view) });
+    case "Generator":
+      return one({
+        total: view.total + 2,
+        surges: view.surges + 1,
+        peek: null,
+        clues: [],
+      });
+    case "Equilibrium": {
+      const balanced = Math.floor(view.total / 2);
+      return view.total % 2
+        ? [balanced, balanced + 1].map((surges) => ({
+            next: { ...after, surges, peek: null, clues: [] },
+            weight: 0.5,
+          }))
+        : one({ surges: balanced, peek: null, clues: [] });
+    }
     case "Amplifier":
       return one({ mult: 2 });
     case "Inverter":
-      return one({ inverted: true, peek: null });
+      return one({ inverted: true, peek: null, clues: [] });
     case "Jammer":
       return one({ skip: true });
     case "Shield":

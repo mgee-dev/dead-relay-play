@@ -90,6 +90,7 @@ export function simulateMatch(
   const decisionRandom = [rng(seed ^ 0x237dc96b), rng(seed ^ 0x14a6c795)];
   const match = {
     ...settings,
+    ...(scenario?.campaign ? { campaign: scenario.campaign } : {}),
     itemLimit:
       settings.itemLimit === "unlimited" ? Infinity : settings.itemLimit,
     players: [
@@ -118,7 +119,7 @@ export function simulateMatch(
     const index = Number(match.turn === "two");
     const variant = seat[index];
     const [actor, rival] = [match.players[index], match.players[1 - index]];
-    const { difficulty, opponent, engine } = competitors[variant];
+    const { difficulty, opponent, engine, choose = decide } = competitors[variant];
     Object.assign(match, { difficulty, opponent });
     const began = performance.now();
     let action;
@@ -154,7 +155,7 @@ export function simulateMatch(
       action =
         scenario?.select && index === 0
           ? scenario.select(view, decisionRandom[variant], match.history.events)
-          : decide(view, decisionRandom[variant]);
+          : choose(view, decisionRandom[variant]);
     }
     times[variant].push(performance.now() - began);
     if (
@@ -182,6 +183,7 @@ export function simulateMatch(
     turns,
     rounds: match.round,
     items,
+    dealt: Object.fromEntries(historyItems.map((name) => [name, match.stats[name].dealt])),
     times,
     invalid,
     rejectedProbes,

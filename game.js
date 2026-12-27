@@ -1,6 +1,11 @@
-import { allowsItem, canChain } from "./rules.js?v=ai2";
-import { decide, observe } from "./ai/evaluate.js?v=ai2";
-import { captureAction, historyItems } from "./match-history.js?v=campaign1";
+import {
+  consumeClues,
+  rotateClues,
+  spectrumMask,
+} from "./intel.js?v=item-engine";
+import { allowsItem, canChain } from "./rules.js?v=item-engine";
+import { decide, observe } from "./ai/evaluate.js?v=item-review";
+import { captureAction, historyItems } from "./match-history.js?v=item-engine";
 function rand(n) {
   const bound = 2 ** 32 - (2 ** 32 % n);
   const v = new Uint32Array(1);
@@ -11,7 +16,7 @@ function rand(n) {
 }
 const tools = historyItems.filter((item) => item !== "Unstable Battery");
 // Base refill shares sum to 95; the separate battery roll supplies the other 5%.
-const refillWeights = {
+const classicWeights = {
   Spyglass: 14,
   Discard: 12,
   Jammer: 11,
@@ -21,17 +26,32 @@ const refillWeights = {
   Amplifier: 12,
   "Repair Pack": 13,
 };
+export const refillWeights = Object.freeze({
+  Spyglass: 11,
+  Discard: 10,
+  Jammer: 9,
+  Inverter: 9,
+  Steal: 10,
+  Shield: 8,
+  Amplifier: 10,
+  "Repair Pack": 10,
+  Equilibrium: 5,
+  Generator: 3,
+  Spectrum: 6,
+  Delay: 4,
+});
 function drawItem(
   random = rand,
   held = [],
   recent = [],
   added = [],
   max = Infinity,
+  weights = refillWeights,
 ) {
   const battery = "Unstable Battery";
   if (max > 1 && !held.includes(battery) && random(20) === 0) return battery;
   // Each refill is distinct. A carried item can still get a second copy.
-  const choices = tools.flatMap((item) => {
+  const choices = Object.entries(weights).flatMap(([item, share]) => {
     if (
       added.includes(item) ||
       held.filter((x) => x === item).length >= 2 ||
@@ -39,14 +59,14 @@ function drawItem(
     )
       return [];
     const weight = held.includes(item) ? 1 : recent.includes(item) ? 2 : 3;
-    return Array(weight * refillWeights[item]).fill(item);
+    return Array(weight * share).fill(item);
   });
   return choices[random(choices.length)];
 }
 
 // Compare whole sets, so reordering the same items never counts as a new deal.
 // Reserve Steal for refills so the opening player cannot dismantle a fresh hand.
-const starters = tools.filter(
+const starters = Object.keys(classicWeights).filter(
   (item) => item !== "Repair Pack" && item !== "Steal",
 );
 const historyKey = "dead-relay.openings.v2";
@@ -112,15 +132,18 @@ export function surgeCount(n, distribution = "balanced", random = rand) {
   }
   return choices[random(choices.length)];
 }
+function shuffle(pulses, random) {
+  for (let i = pulses.length - 1; i > 0; i--) {
+    const j = random(i + 1);
+    [pulses[i], pulses[j]] = [pulses[j], pulses[i]];
+  }
+}
 function deal(r, random = rand, recentOpenings = openings, hands) {
   r.round++;
   const n = r.roundSize ?? Math.min(8, r.round + 3);
   const surges = surgeCount(n, r.pulseDistribution, random);
   r.pulses = Array.from({ length: n }, (_, i) => i < surges);
-  for (let i = n - 1; i; i--) {
-    const j = random(i + 1);
-    [r.pulses[i], r.pulses[j]] = [r.pulses[j], r.pulses[i]];
-  }
+  shuffle(r.pulses, random);
   if (r.round === 1 && hands) {
     for (const [index, player] of r.players.entries()) {
       player.hand = [...hands[index]];
@@ -151,7 +174,14 @@ function deal(r, random = rand, recentOpenings = openings, hands) {
       const count = r.refill ?? 2;
       const added = [];
       for (let i = 0; i < count && p.hand.length < 4; i++) {
-        const item = drawItem(random, p.hand, p.recent, added, r.max);
+        const item = drawItem(
+          random,
+          p.hand,
+          p.recent,
+          added,
+          r.max,
+          r.campaign ? classicWeights : refillWeights,
+        );
         p.hand.push(item);
         added.push(item);
         r.stats[item].dealt++;
@@ -195,6 +225,7 @@ function start(
       hand: [],
       shield: false,
       peek: null,
+      clues: [],
     });
   const humans = r.players.filter((p) => !p.ai);
   r.turn =
@@ -233,6 +264,9 @@ function applyAction(r, p, action, target, random) {
           max: r.max,
           shield: p.shield,
           total: r.pulses.length,
+          clues: p.clues,
+          surges:
+            action === "Spectrum" ? r.pulses.filter(Boolean).length : undefined,
           rivalCount: q !== p ? (q?.hand.length ?? 0) : 0,
         },
         action,
@@ -267,6 +301,42 @@ function applyAction(r, p, action, target, random) {
       case "Spyglass":
         p.peek = r.pulses.at(-1);
         break;
+      case "Spectrum":
+        p.clues = [
+          ...(p.clues ?? []),
+          [spectrumMask, r.pulses.slice(-3).filter(Boolean).length],
+        ];
+        break;
+      case "Equilibrium": {
+        const total = r.pulses.length;
+        const surges = Math.floor(total / 2) + (total % 2 ? random(2) : 0);
+        r.pulses = Array.from({ length: total }, (_, i) => i < surges);
+        shuffle(r.pulses, random);
+        clearIntel(r);
+        break;
+      }
+      case "Generator": {
+        // Choose two distinct slots in the final queue, without disturbing its old order.
+        const size = r.pulses.length + 2;
+        const clear = random(size);
+        const other = random(size - 1);
+        const surge = other >= clear ? other + 1 : other;
+        let index = 0;
+        r.pulses = Array.from({ length: size }, (_, slot) =>
+          slot === clear ? false : slot === surge ? true : r.pulses[index++],
+        );
+        clearIntel(r);
+        break;
+      }
+      case "Delay":
+        p.clues = rotateClues({
+          total: r.pulses.length,
+          peek: p.peek,
+          clues: p.clues,
+        });
+        p.peek = null;
+        r.pulses.unshift(r.pulses.pop());
+        break;
       case "Discard":
         break;
       case "Jammer":
@@ -275,7 +345,7 @@ function applyAction(r, p, action, target, random) {
       case "Inverter":
         // Apply the flip on consumption so public counts never reveal its direction.
         r.inverted = true;
-        p.peek = null;
+        clearIntel(r);
         break;
       case "Shield":
         p.shield = true;
@@ -300,11 +370,13 @@ function applyAction(r, p, action, target, random) {
     if (action !== "Discard") return true;
   } else if (!q) return false;
   const bad = r.pulses.pop() !== r.inverted;
-  for (const x of r.players) x.peek = null;
+  const clues = p.clues;
+  clearIntel(r);
   r.last = bad ? "Surge" : "Clear";
   if (action === "Discard") {
     note(r, "Discarded " + r.last);
     p.peek = r.pulses.at(-1);
+    p.clues = consumeClues(clues, bad);
     return true;
   } else {
     const before = q.hp;
@@ -337,7 +409,14 @@ function applyAction(r, p, action, target, random) {
   finishTurn(r, p, !bad && q === p, random);
   return true;
 }
+function clearIntel(r) {
+  for (const player of r.players) {
+    player.peek = null;
+    player.clues = [];
+  }
+}
 function finishTurn(r, p, repeat, random) {
+  clearIntel(r);
   r.used = [];
   r.inverted = false;
   r.mult = 1;

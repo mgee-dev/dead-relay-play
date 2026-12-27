@@ -1,8 +1,7 @@
 import { opponents, opponentId } from "./opponents.js?v=robots1";
-import { tools } from "./game.js?v=campaign1";
+import { historyItems as items } from "./match-history.js?v=item-engine";
 
 export const lifetimeKey = "dead-relay.lifetime.v1";
-const items = [...tools, "Unstable Battery"];
 const modes = ["Easy", "Medium", "Hard", "Online", "Pass & Play"];
 const count = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
 const validId = (id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);

@@ -9,7 +9,7 @@ import {
   historyItems,
   historyLimit,
   outcome,
-} from "./match-history.js?v=campaign1";
+} from "./match-history.js?v=item-engine";
 
 const modeNames = {
   solo: "Singleplayer",
@@ -198,6 +198,9 @@ export function eventText(e, r) {
         (e.item === "Steal" ? " on " + name(e.target) : "") +
         (e.item === "Discard"
           ? " · removed a " + (e.discarded ? "Surge" : "Clear")
+          : "") +
+        (e.item === "Generator" || e.item === "Equilibrium"
+          ? " · " + (e.total - e.surges) + " Clear / " + e.surges + " Surge remaining"
           : "") +
         (e.change ? " · " + signed(e.change) + " power" : "")
       );

@@ -1,4 +1,4 @@
-import { itemIcon } from "./item-canvas.js?v=items2";
+import { itemIcon } from "./item-canvas.js?v=item-engine";
 import {
   backdropSlot,
   deliveryProgress,

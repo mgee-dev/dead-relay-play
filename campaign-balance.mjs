@@ -101,6 +101,7 @@ const results = missions.map((mission) => {
     };
     const scenario = {
       initial: mission.initial,
+      campaign: { chapter: mission.chapter, mission: mission.id },
       select: strategy === "objectives" ? objectivePolicy(mission) : undefined,
     };
     for (let i = 0; i < games; i++) {

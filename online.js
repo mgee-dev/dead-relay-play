@@ -1,6 +1,7 @@
+import { parseClues, queueCapacity } from "./intel.js?v=item-engine";
 import { environmentId, validEnvironment } from "./environments.js?v=env1";
-import { relayRoom } from "./relay.js?v=room30";
-import { tools } from "./game.js?v=campaign1";
+import { relayRoom } from "./relay.js?v=item-engine";
+import { historyItems as items } from "./match-history.js?v=item-engine";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const token = (n) =>
@@ -10,7 +11,6 @@ const token = (n) =>
   ).join("");
 const names = ["Host", "Guest"];
 const ids = ["one", "two"];
-const items = [...tools, "Unstable Battery"];
 export const validCode = (s) =>
   s.length === 12 && [...s].every((c) => alphabet.includes(c));
 
@@ -32,7 +32,8 @@ export function guestView(r) {
     })),
     used: r.used,
     hand: me.hand,
-    peek: me.peek,
+    peek: r.turn === me.id && r.phase === "play" ? me.peek : null,
+    ...(r.turn === me.id && r.phase === "play" && me.clues?.length ? { clues: me.clues } : {}),
     log: r.log,
     total: r.pulses.length,
     bad: r.pulses.filter(Boolean).length,
@@ -56,7 +57,7 @@ function number(n, max) {
 function list(arr) {
   check(
     Array.isArray(arr) &&
-      arr.length <= 9 &&
+      arr.length <= items.length &&
       arr.every((x) => items.includes(x)),
   );
   return arr;
@@ -93,6 +94,7 @@ export function readView(v) {
   const stats = v.phase === "end" && v.stats != null
     ? Object.fromEntries(items.map((name) => {
         const entry = v.stats[name];
+        if (items.indexOf(name) >= 9 && entry === undefined) return [name, { dealt: 0, used: [0, 0] }];
         check(entry && Array.isArray(entry.used) && entry.used.length === 2);
         return [name, {
           dealt: number(entry.dealt, Number.MAX_SAFE_INTEGER),
@@ -102,6 +104,11 @@ export function readView(v) {
     : null;
   if (e) check(ids.includes(e.grid) && typeof e.surge === "boolean");
   if (item) check(items.includes(item.name) && names.includes(item.actor));
+  const total = number(v.total, queueCapacity);
+  const bad = number(v.bad, total);
+  const ownTurn = v.phase === "play" && v.turn === "two";
+  const peek = ownTurn && !v.inverted && typeof v.peek === "boolean" ? v.peek : null;
+  const clues = ownTurn && !v.inverted ? parseClues(v.clues, { total, surges: bad, peek }) : [];
   return {
     online: true,
     environment: environmentId(v.environment),
@@ -119,9 +126,10 @@ export function readView(v) {
     used: list(v.used),
     players,
     log: v.log,
-    peek: typeof v.peek === "boolean" ? v.peek : null,
-    total: number(v.total, 8),
-    bad: number(v.bad, 8),
+    peek,
+    clues,
+    total,
+    bad,
     mult: v.mult === 2 ? 2 : 1,
     skip: !!v.skip,
     inverted: !!v.inverted,

@@ -1,6 +1,6 @@
 // Relay-only transport for two browsers.
 // One encrypted packet per ephemeral pipe. No room code in URLs or message bodies.
-const version = 3;
+const version = 4;
 const bytes = new TextEncoder();
 const text = new TextDecoder();
 const base = "https://ppng.io/dr-";

@@ -3,9 +3,9 @@ import {
   chamberLighting,
 } from "./chambers.js?v=env1-shutters";
 import { environmentId, originalEnvironment } from "./environments.js?v=env1";
-import { createRoundScene } from "./round-scene.js?v=rounds1";
+import { createRoundScene } from "./round-scene.js?v=item-engine";
 import { tableSlot } from "./round-cues.js?v=rounds1";
-import { createItemScene } from "./item-scene.js?v=items2-reset";
+import { createItemScene } from "./item-scene.js?v=item-engine";
 import { createRobot } from "./robot-models.js?v=rounds1";
 import {
   createSurfaces,
@@ -24,7 +24,7 @@ import {
   labelTexture,
   softLightTexture,
 } from "./room.js?v=graphics2";
-import { createPulseScene } from "./pulse-scene.js?v=graphics2";
+import { createPulseScene } from "./pulse-scene.js?v=item-engine";
 const black = 0x181619,
   iron = 0x68646a,
   wood = 0x80422c,
@@ -75,7 +75,7 @@ function ring(g, x, z, r, c) {
   );
   m.rotation.x = Math.PI / 2;
 }
-function prop(name) {
+export function itemModel(name) {
   const g = new T.Group(),
     b = (...a) => mesh(g, ...a);
   switch (name) {
@@ -165,6 +165,47 @@ function prop(name) {
       b(red, 0, 0.5, 0, 0.32, 0.13, 0.32, round);
       b(white, 0, 0.58, 0, 0.42, 0.02, 0.08);
       break;
+    case "Equilibrium":
+      b(black, 0, 0.09, 0, 1.11, 0.18, 0.65);
+      b(iron, 0, 0.24, 0, 0.24, 0.35, 0.34);
+      b(gold, 0, 0.44, 0, 1.02, 0.08, 0.24).userData.motion = "balance";
+      for (const x of [-0.41, 0.41]) {
+        b(iron, x, 0.5, 0, 0.26, 0.13, 0.39).userData.motion = "balance";
+        b(x < 0 ? 0x75c5aa : 0xe8a65a, x, 0.578, 0, 0.17, 0.024, 0.23).userData.motion = "balance";
+        b(black, x, 0.18, 0.21, 0.23, 0.046, 0.052);
+      }
+      break;
+    case "Generator":
+      b(black, 0, 0.1, 0, 0.86, 0.2, 1.02);
+      b(iron, 0, 0.28, 0, 0.76, 0.28, 0.74);
+      for (const x of [-0.22, 0.22]) {
+        b(gold, x, 0.46, -0.12, 0.144, 0.13, 0.144, round);
+        b(x < 0 ? 0x75c5aa : 0xe8a65a, x, 0.545, -0.12, 0.128, 0.095, 0.128, round).userData.motion = "charge";
+      }
+      for (const z of [0.14, 0.24, 0.34])
+        b(black, 0, 0.436, z, 0.57, 0.033, 0.043);
+      break;
+    case "Spectrum":
+      b(black, 0, 0.1, 0, 1.07, 0.2, 0.68);
+      b(iron, 0, 0.25, 0, 0.95, 0.18, 0.56);
+      for (const x of [-0.29, 0, 0.29]) {
+        b(0x16383e, x, 0.358, -0.02, 0.22, 0.06, 0.35);
+        b(0x79c7dc, x, 0.398, -0.02, 0.16, 0.02, 0.28).userData.motion = "segment";
+      }
+      b(gold, 0, 0.24, 0.36, 0.44, 0.11, 0.04);
+      break;
+    case "Delay":
+      b(black, 0, 0.1, 0, 0.96, 0.2, 0.96);
+      b(iron, 0, 0.27, 0, 0.44, 0.17, 0.44, round);
+      for (let i = 0; i < 8; i++) {
+        const angle = (i * Math.PI) / 4;
+        const tab = b(i === 0 ? gold : 0x748488, Math.sin(angle) * 0.34,
+          0.36, Math.cos(angle) * 0.34, 0.095, 0.09, 0.21);
+        tab.rotation.y = angle;
+        tab.userData.motion = "clock";
+      }
+      b(0xdf895f, 0, 0.375, 0, 0.135, 0.06, 0.135, round);
+      break;
     case "Steal":
       b(wood, 0, 0.1, 0.3, 0.19, 0.16, 0.62);
       ring(g, 0, -0.22, 0.31, iron);
@@ -207,8 +248,12 @@ export function create(options) {
     "Repair Pack",
     "Unstable Battery",
     "Discard",
+    "Equilibrium",
+    "Generator",
+    "Spectrum",
+    "Delay",
   ]) {
-    const obj = (models[n] = prop(n));
+    const obj = (models[n] = itemModel(n));
     studio.add(obj);
     obj.rotation.y = -0.57;
     r.render(studio, view);

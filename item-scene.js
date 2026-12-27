@@ -1,6 +1,11 @@
 import * as T from "./three/three.module.min.js";
-import { itemPose, itemSignals } from "./item-kinetics.js?v=items2";
-import { blend, ease, remainingItems, terminal } from "./item-cues.js?v=items2";
+import { itemPose, itemSignals } from "./item-kinetics.js?v=item-engine";
+import {
+  blend,
+  ease,
+  remainingItems,
+  terminal,
+} from "./item-cues.js?v=item-engine";
 
 export function createItemScene(hub, models, accent) {
   const effects = new T.Group(),
@@ -269,6 +274,39 @@ export function createItemScene(hub, models, accent) {
         for (const { part, rotation } of parts.slice(1)) {
           part.rotation.y = rotation[1] + pose.rotor;
         }
+      for (const { part, position, rotation, scale } of parts) {
+        switch (part.userData.motion) {
+          case "balance": {
+            const tilt =
+              0.23 *
+              pose.open *
+              (1 - progress) *
+              (frame.committed
+                ? Math.cos(progress * 7)
+                : Math.sin(frame.t * 14));
+            part.position.y = position[1] + tilt * position[0];
+            part.rotation.z = rotation[2] + tilt;
+            break;
+          }
+          case "charge":
+            part.position.y = position[1] + 0.18 * pose.open * (1 - progress);
+            break;
+          case "segment": {
+            const sweep = ease((frame.t - 0.4 - position[0] * 0.28) / 0.12);
+            part.scale.z = scale[2] * (0.28 + 0.72 * sweep);
+            break;
+          }
+          case "clock": {
+            const a = pose.rotor;
+            part.position.x =
+              position[0] * Math.cos(a) + position[2] * Math.sin(a);
+            part.position.z =
+              position[2] * Math.cos(a) - position[0] * Math.sin(a);
+            part.rotation.y = rotation[1] + a;
+            break;
+          }
+        }
+      }
       if (name === "Repair Pack") lid.rotation.x = -pose.open * 1.56;
       if (name === "Unstable Battery" && !frame.committed)
         body.rotation.z = Math.sin(frame.t * 58) * 0.019 * pose.open;

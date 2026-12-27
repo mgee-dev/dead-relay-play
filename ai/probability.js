@@ -1,6 +1,7 @@
+import { privateChance } from "../intel.js?v=item-engine";
+
 export function rawSurgeChance(state) {
-  if (state.peek != null) return Number(state.peek);
-  return state.total ? state.surges / state.total : state.refillRisk;
+  return state.total ? privateChance(state) : state.refillRisk;
 }
 
 export function pulseOutcomes(chance) {
@@ -15,5 +16,6 @@ export function afterPulse(state, rawSurge) {
     total: state.total - 1,
     surges: state.surges - Number(rawSurge),
     peek: null,
+    clues: [],
   };
 }
