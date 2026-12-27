@@ -1,15 +1,36 @@
-import { room, guestView, readView, validCode } from "./online.js?v=itemweights2";
+import {
+  room,
+  guestView,
+  readView,
+  validCode,
+} from "./online.js?v=itemweights2";
 import { createMotion } from "./motion.js?v=chamber1";
 import { grab } from "./grab.js";
 import { start, act, bot } from "./game.js?v=itemweights2";
-import { help, turnPanel } from "./turn.js?v=itemweights2";
+import { help, turnPanel } from "./turn.js?v=terminal1";
 import { pulseVisual } from "./pulse.js?v=cinema1";
 import { audio, sound, pulseSound } from "./audio.js?v=cinema1";
-import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js?v=itemweights2";
-import { maxPresets, presetFields, validPresetName, loadPresets, savePresets } from "./presets.js?v=2";
+import {
+  emptyLifetime,
+  loadLifetime,
+  saveLifetime,
+  recordLifetime,
+  lifetimeReport,
+} from "./lifetime.js?v=itemweights2";
+import {
+  maxPresets,
+  presetFields,
+  validPresetName,
+  loadPresets,
+  savePresets,
+} from "./presets.js?v=2";
 
 let statsStorage;
-try { statsStorage = window.localStorage; } catch { /* Storage may be blocked. */ }
+try {
+  statsStorage = window.localStorage;
+} catch {
+  /* Storage may be blocked. */
+}
 let lifetime = loadLifetime(statsStorage);
 let statsSaved = !!statsStorage;
 
@@ -207,6 +228,8 @@ async function resolveTurn() {
       const seat = main.querySelector('[data-grid="' + hit.grid + '"]');
       const power = seat?.querySelector(".grid-power");
       if (power) power.textContent = powerLabel(target, match.max);
+      const gauge = seat?.querySelector(".power-gauge");
+      if (gauge) gauge.innerHTML = powerSegments(target.hp, match.max);
       if (hit.surge && !hit.loss) seat?.querySelector(".grid-shield")?.remove();
       const result = document.createElement("strong");
       result.className = "signal-result";
@@ -263,13 +286,14 @@ function onlineMenu() {
 function lobby(title, content) {
   modal.close();
   main.innerHTML =
-    '<section class="panel handoff lobby"><small>Online 1v1</small><h2>' +
+    '<section class="panel handoff lobby terminal"><small class="terminal-label">Online 1v1</small><h2>' +
     title +
     "</h2>" +
     content +
     btn("cancel", "Back to menu") +
     "</section>";
   window.scrollTo(0, 0);
+  focusPanel();
 }
 function disconnect() {
   const old = link;
@@ -394,57 +418,131 @@ function menu() {
   modal.close();
   apply();
   main.innerHTML =
-    '<section class="menu"><small>▰▰▰ &nbsp; SIGNAL LOST</small><h1>DEAD<br>RELAY</h1>' +
+    '<section class="menu terminal" aria-labelledby="game-title">' +
+    '<div class="terminal-label"><span class="relay-mark" aria-hidden="true"></span>Relay control / 07</div>' +
+    '<h1 id="game-title" aria-label="Dead Relay">Dead<span>Relay</span></h1>' +
+    '<nav class="mode-list" aria-label="Game modes">' +
     [
-      ["solo", "Singleplayer"],
-      ["shared", "Pass & Play · One iPad"],
-      ["online", "Online 1v1"],
-      ["help", "How to Play"],
-      ["lifetime", "Lifetime Statistics"],
-      ["settings", "Settings"],
+      ["solo", "Singleplayer", "Play against Echo"],
+      ["shared", "Pass &amp; Play", "Two players on one device"],
+      ["online", "Online 1v1", "Host or join a relay room"],
     ]
-      .map(([op, label], i) =>
-        btn(op, label + "<span>↗</span>", i ? "" : "hot"),
+      .map(([op, title, desc], i) =>
+        btn(
+          op,
+          "<span><b>" +
+            title +
+            "</b><small>" +
+            desc +
+            '</small></span><span class="mode-arrow" aria-hidden="true">↗</span>',
+          i === 0 ? "mode-primary" : "",
+        ),
       )
       .join("") +
-    "</section>";
+    '</nav><nav class="utilities" aria-label="Game utilities">' +
+    btn("help", "How to play") +
+    btn("lifetime", "Statistics") +
+    btn("settings", "Settings") +
+    "</nav></section>";
 }
+
 function lifetimePage() {
   if (statsSaved) lifetime = loadLifetime(statsStorage);
   const report = lifetimeReport(lifetime);
-  const percent = (a, b) => b ? Math.round(100 * a / b) + "%" : "—";
+  const percent = (a, b) => (b ? Math.round((100 * a) / b) + "%" : "—");
   const totals = report.totals;
-  const modeRows = Object.entries(report.modes).map(([name, row]) => {
-    const shared = name === "Pass & Play";
-    return "<tr><th scope=\"row\">" + name + "</th><td>" + row.played +
-      "</td><td>" + (shared ? "—" : row.wins) + "</td><td>" +
-      (shared ? "—" : row.losses) + "</td><td>" +
-      (shared ? "—" : percent(row.wins, row.played)) + "</td></tr>";
-  }).join("");
-  const itemRows = Object.entries(report.items).map(([name, row]) =>
-    "<tr><th scope=\"row\">" + name + "</th><td>" + row.dealt +
-    "</td><td>" + row.used + "</td><td>" + percent(row.used, row.dealt) + "</td></tr>"
-  ).join("");
-  main.innerHTML = '<section class="panel handoff lifetime-stats"><div class="row">' +
-    '<small>Local records</small>' + btn("cancel", "Back to menu") +
+  const modeRows = Object.entries(report.modes)
+    .map(([name, row]) => {
+      const shared = name === "Pass & Play";
+      const rate = percent(row.wins, row.played);
+      const bar =
+        !shared && row.played
+          ? '<span class="win-bar" aria-hidden="true"><span style="width:' +
+            rate +
+            '"></span></span>'
+          : "";
+      return (
+        '<tr><th scope="row">' +
+        name +
+        "</th><td>" +
+        row.played +
+        "</td><td>" +
+        (shared ? "—" : row.wins) +
+        "</td><td>" +
+        (shared ? "—" : row.losses) +
+        "</td><td>" +
+        (shared ? "—" : rate) +
+        bar +
+        "</td></tr>"
+      );
+    })
+    .join("");
+  const itemRows = Object.entries(report.items)
+    .map(
+      ([name, row]) =>
+        '<tr><th scope="row">' +
+        name +
+        "</th><td>" +
+        row.dealt +
+        "</td><td>" +
+        row.used +
+        "</td><td>" +
+        percent(row.used, row.dealt) +
+        "</td></tr>",
+    )
+    .join("");
+  main.innerHTML =
+    '<section class="panel lifetime-stats terminal"><div class="row panel-nav">' +
+    '<small class="terminal-label">Records / Local</small>' +
+    btn("cancel", "Back to menu") +
     '</div><h2>Lifetime statistics</h2><div class="lifetime-totals">' +
-    '<div><small>Matches</small><b>' + totals.played + '</b></div>' +
-    '<div><small>Wins</small><b>' + totals.wins + '</b></div>' +
-    '<div><small>Losses</small><b>' + totals.losses + '</b></div>' +
-    '<div><small>Win rate</small><b>' + percent(totals.wins, totals.wins + totals.losses) + '</b></div></div>' +
-    '<h3>By game mode</h3><div class="stats-table-wrap"><table><thead><tr><th scope="col">Mode</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Losses</th><th scope="col">Win rate</th></tr></thead><tbody>' +
-    modeRows + '</tbody></table></div><p>Pass &amp; Play counts matches only; both players share this device. Custom rules are included.</p>' +
+    "<div><small>Matches</small><b>" +
+    totals.played +
+    "</b></div>" +
+    "<div><small>Wins</small><b>" +
+    totals.wins +
+    "</b></div>" +
+    "<div><small>Losses</small><b>" +
+    totals.losses +
+    "</b></div>" +
+    "<div><small>Win rate</small><b>" +
+    percent(totals.wins, totals.wins + totals.losses) +
+    "</b></div></div>" +
+    '<div class="stats-actions">' +
+    btn("export-stats", "Export JSON") +
+    btn("copy-stats", "Copy report") +
+    btn("reset-stats", "Reset statistics") +
+    "</div>" +
+    '<h3>Difficulty and game mode</h3><div class="stats-table-wrap"><table><thead><tr><th scope="col">Mode</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Losses</th><th scope="col">Win rate</th></tr></thead><tbody>' +
+    modeRows +
+    "</tbody></table></div><p>Pass &amp; Play contributes to matches played. Win rates cover singleplayer and online play.</p>" +
     '<h3>Item usage · both players</h3><div class="stats-table-wrap"><table><thead><tr><th scope="col">Item</th><th scope="col">Dealt</th><th scope="col">Used</th><th scope="col">Use rate</th></tr></thead><tbody>' +
-    itemRows + '</tbody></table></div><p>Only completed matches from this update onwards are included. Stolen items are not new deals.</p>' +
-    '<p>' + (statsSaved ? "Saved on this browser only. No account or upload." : "Local storage is unavailable. These records may be lost on reload; export them first.") + '</p>' +
-    '<div class="stats-actions">' + btn("export-stats", "Export JSON") + btn("copy-stats", "Copy report") +
-    btn("reset-stats", "Reset statistics") + '</div></section>';
+    itemRows +
+    "</tbody></table></div><p>Totals cover completed matches. Stolen items do not count as new deals.</p>" +
+    "<p>" +
+    (statsSaved
+      ? "Saved on this browser only. No account or upload."
+      : "Local storage is unavailable. These records may be lost on reload; export them first.") +
+    "</p></section>";
   window.scrollTo(0, 0);
+  focusPanel();
+}
+function focusPanel() {
+  const heading = main.querySelector("h2, h1");
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
 }
 function popup(title, body) {
+  modal.oninput = null;
   modal.innerHTML =
-    btn("close", "×", "close") + "<h2>" + title + "</h2>" + body;
-  modal.setAttribute("aria-label", title);
+    btn("close", "×", "close") +
+    '<h2 id="dialog-title" tabindex="-1" autofocus>' +
+    title +
+    "</h2>" +
+    body;
+  modal.setAttribute("aria-labelledby", "dialog-title");
   modal.querySelector(".close").setAttribute("aria-label", "Close");
   modal.showModal();
 }
@@ -455,6 +553,55 @@ const presets = {
   "Full kit": [8, 4, 4, 8],
   "No items": [6, 0, 0, "auto"],
 };
+const difficultyChoices = [
+  ["Easy", "Sometimes guesses; uses at most one item per turn."],
+  ["Medium", "Uses pulse counts and basic combinations."],
+  ["Hard", "Plans around power, shields and combinations."],
+];
+const distributionChoices = [
+  ["balanced", "Close to half Clear and half Surge."],
+  ["variable", "The mix varies by round. Both types are present at the start."],
+];
+function optionRail(id, title, choices, selected) {
+  return (
+    '<fieldset class="option-rail" id="' +
+    id +
+    '-options"><legend>' +
+    title +
+    "</legend><div>" +
+    choices
+      .map(
+        ([value, desc]) =>
+          '<label><input type="radio" name="' +
+          id +
+          '" value="' +
+          value +
+          '"' +
+          (value === selected ? " checked" : "") +
+          "><span><b>" +
+          value[0].toUpperCase() +
+          value.slice(1) +
+          "</b><small>" +
+          desc +
+          "</small></span></label>",
+      )
+      .join("") +
+    "</div></fieldset>"
+  );
+}
+function getSetting(id) {
+  return ($("#" + id) || $('input[name="' + id + '"]:checked')).value;
+}
+function setSetting(id, value) {
+  const control = $("#" + id);
+  if (control) control.value = value;
+  else {
+    const option = [...document.getElementsByName(id)].find(
+      (input) => input.value === value,
+    );
+    if (option) option.checked = true;
+  }
+}
 function matchOptions(shared) {
   function select(id, label, choices) {
     return (
@@ -474,7 +621,7 @@ function matchOptions(shared) {
   }
   const counts = [0, 1, 2, 3, 4];
   return (
-    '<fieldset class="rules"><legend>Custom match</legend>' +
+    '<div class="rules"><fieldset class="rule-fields"><legend>Match rules</legend>' +
     select("preset", "Preset", [...Object.keys(presets), "Custom"]) +
     select(
       "health",
@@ -493,19 +640,22 @@ function matchOptions(shared) {
       7,
       8,
     ]) +
-    select("distribution", "Pulse distribution", [
-      ["balanced", "Balanced"], ["variable", "Variable"],
-    ]) +
     select("limit", "Items per turn", [1, 2, 3, ["all", "Unlimited"]]) +
     select("starter", "First turn", [
       ["random", "Random"],
       ["one", shared ? "Player 1" : "You"],
       ["two", shared ? "Player 2" : "Computer"],
     ]) +
-    "<p>Both grids start with different sets when items are enabled. Steal and recovery items arrive only on refills. Keep up to four items.</p>" +
-    '<div class="preset-tools"><label for="preset-name">Preset name<input id="preset-name" maxlength="30" placeholder="Name your settings" autocomplete="off"></label>' +
+    "</fieldset>" +
+    optionRail(
+      "distribution",
+      "Pulse distribution",
+      distributionChoices,
+      "balanced",
+    ) +
+    '<details class="preset-tools"><summary>Manage saved presets</summary><label for="preset-name">Preset name<input id="preset-name" maxlength="30" placeholder="Name your settings" autocomplete="off"></label>' +
     '<div class="preset-actions"><button type="button" id="preset-save">Save preset</button><button type="button" id="preset-delete" disabled>Delete preset</button></div>' +
-    '<p id="preset-status" role="status">Saved presets stay in this browser.</p></div></fieldset>'
+    '<p id="preset-status" role="status">Saved presets stay in this browser.</p></details></div>'
   );
 }
 function entry(op) {
@@ -514,11 +664,11 @@ function entry(op) {
   if (hosting)
     popup(
       "Host with relay",
-      "<p>Choose the rules, then share your room code.</p><form>" +
+      '<p>Choose the rules, then share your room code.</p><form class="match-form">' +
         matchOptions(true)
           .replace("Player 1", "Host")
           .replace("Player 2", "Guest") +
-        '<button class="hot">Create room</button></form>',
+        '<div class="form-footer"><button class="hot">Create room</button></div></form>',
     );
   else
     popup(
@@ -527,21 +677,33 @@ function entry(op) {
         (shared
           ? "Two players, one screen. Pass the device when the name changes."
           : "Play against the computer.") +
-        "</p><form><label>" +
+        '</p><form class="match-form"><div class="operator-fields"><label>' +
         (shared ? "Player 1" : "Nickname") +
         '<input id="first" required maxlength="16" value="Player 1"></label>' +
         (shared
           ? '<label>Player 2<input id="second" required maxlength="16" value="Player 2"></label>'
-          : '<label>AI difficulty<select id="difficulty"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></label>') +
+          : "") +
+        "</div>" +
+        (shared
+          ? ""
+          : optionRail(
+              "difficulty",
+              "AI difficulty",
+              difficultyChoices,
+              "Medium",
+            )) +
         matchOptions(shared) +
-        '<button class="hot">Start game</button></form>',
+        '<div class="form-footer"><p id="setup-status" role="alert"></p><button class="hot">Start game</button></div></form>',
     );
   let savedPresets = loadPresets(statsStorage);
-  const picker = $("#preset"), nameField = $("#preset-name");
-  const status = (message) => { $("#preset-status").textContent = message; };
+  const picker = $("#preset"),
+    nameField = $("#preset-name");
+  const status = (message) => {
+    $("#preset-status").textContent = message;
+  };
   const savedValue = (name) => "saved:" + name;
   function selectedPreset() {
-    return savedPresets.find(p => savedValue(p.name) === picker.value);
+    return savedPresets.find((p) => savedValue(p.name) === picker.value);
   }
   function refreshPresets(value) {
     picker.querySelector("optgroup")?.remove();
@@ -561,15 +723,19 @@ function entry(op) {
   }
   function loadPreset() {
     const saved = selectedPreset();
-    const values = Object.hasOwn(presets, picker.value) ? presets[picker.value] : null;
+    const values = Object.hasOwn(presets, picker.value)
+      ? presets[picker.value]
+      : null;
     if (saved) {
-      for (const id of presetFields) $("#" + id).value = saved.settings[id];
-      if ($("#difficulty") && saved.settings.difficulty)
-        $("#difficulty").value = saved.settings.difficulty;
+      for (const id of presetFields) setSetting(id, saved.settings[id]);
+      if ($("#difficulty-options") && saved.settings.difficulty)
+        setSetting("difficulty", saved.settings.difficulty);
       nameField.value = saved.name;
     } else if (values) {
-      presetFields.slice(0, 4).forEach((id, i) => ($("#" + id).value = values[i]));
-      $("#distribution").value = "balanced";
+      presetFields
+        .slice(0, 4)
+        .forEach((id, i) => ($("#" + id).value = values[i]));
+      setSetting("distribution", "balanced");
       $("#limit").value = "3";
       $("#starter").value = shared ? "random" : "one";
       nameField.value = "";
@@ -584,27 +750,40 @@ function entry(op) {
   }
   $(".rules").onchange = (e) => {
     if (e.target.id === "preset") loadPreset();
-    else if (presetFields.includes(e.target.id)) markCustom();
+    else if (presetFields.includes(e.target.id || e.target.name)) markCustom();
   };
-  if ($("#difficulty")) $("#difficulty").onchange = markCustom;
+  if ($("#difficulty-options")) $("#difficulty-options").onchange = markCustom;
   $("#preset-save").onclick = () => {
     const name = nameField.value.trim();
     if (!validPresetName(name)) {
-      status("Use a unique name of 1–30 letters, numbers, spaces, hyphens or underscores. Built-in names are reserved.");
+      status(
+        "Use a unique name of 1–30 letters, numbers, spaces, hyphens or underscores. Built-in names are reserved.",
+      );
       return;
     }
     const latest = loadPresets(statsStorage);
-    const existing = latest.findIndex(p => p.name.toLowerCase() === name.toLowerCase());
-    if (existing >= 0 && !confirm("Replace saved preset “" + latest[existing].name + "”?")) return;
+    const existing = latest.findIndex(
+      (p) => p.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (
+      existing >= 0 &&
+      !confirm("Replace saved preset “" + latest[existing].name + "”?")
+    )
+      return;
     if (existing < 0 && latest.length >= maxPresets) {
-      status("You can save up to " + maxPresets + " presets. Delete one first.");
+      status(
+        "You can save up to " + maxPresets + " presets. Delete one first.",
+      );
       return;
     }
-    const settings = Object.fromEntries(presetFields.map(id => [id, $("#" + id).value]));
-    if ($("#difficulty")) settings.difficulty = $("#difficulty").value;
+    const settings = Object.fromEntries(
+      presetFields.map((id) => [id, getSetting(id)]),
+    );
+    if ($("#difficulty-options"))
+      settings.difficulty = getSetting("difficulty");
     else if (existing >= 0 && latest[existing].settings.difficulty)
       settings.difficulty = latest[existing].settings.difficulty;
-    const preset = {name, settings};
+    const preset = { name, settings };
     if (existing >= 0) latest[existing] = preset;
     else latest.push(preset);
     if (!savePresets(statsStorage, latest)) {
@@ -619,7 +798,9 @@ function entry(op) {
   $("#preset-delete").onclick = () => {
     const saved = selectedPreset();
     if (!saved || !confirm("Delete saved preset “" + saved.name + "”?")) return;
-    const latest = loadPresets(statsStorage).filter(p => p.name.toLowerCase() !== saved.name.toLowerCase());
+    const latest = loadPresets(statsStorage).filter(
+      (p) => p.name.toLowerCase() !== saved.name.toLowerCase(),
+    );
     if (!savePresets(statsStorage, latest)) {
       status("Could not delete preset. Browser storage may be unavailable.");
       return;
@@ -643,17 +824,17 @@ function entry(op) {
       ![a, b].every((n) => /^[-a-zA-Z0-9_ ]{1,16}$/.test(n)) ||
       a.toLowerCase() === b.toLowerCase()
     ) {
-      modal.querySelector("p").textContent =
+      $("#setup-status").textContent =
         "Use different names with letters, numbers, spaces, - or _.";
       return;
     }
     match = {
-      difficulty: shared ? null : $("#difficulty").value,
+      difficulty: shared ? null : getSetting("difficulty"),
       max: Number($("#health").value),
       startItems: Number($("#initial").value),
       refill: $("#refill").value === "auto" ? null : Number($("#refill").value),
       roundSize: $("#size").value === "auto" ? null : Number($("#size").value),
-      pulseDistribution: $("#distribution").value,
+      pulseDistribution: getSetting("distribution"),
       firstTurn: $("#starter").value,
       itemLimit:
         $("#limit").value === "all" ? Infinity : Number($("#limit").value),
@@ -726,7 +907,8 @@ function render(routed = false) {
   const heading = main.querySelector("h2");
   if (heading) {
     heading.tabIndex = -1;
-    if (restore) heading.focus({ preventScroll: true });
+    if (restore || routed || g.phase === "end")
+      heading.focus({ preventScroll: true });
   }
   apply();
 
@@ -764,6 +946,12 @@ function play(value, target) {
   match.covered = match.shared && match.phase === "play" && match.turn !== p.id;
   resolveTurn();
 }
+function powerSegments(hp, max) {
+  return Array.from(
+    { length: max },
+    (_, i) => '<i class="' + (i < hp ? "filled" : "") + '"></i>',
+  ).join("");
+}
 function powerLabel(p, max) {
   const count = p.count ?? p.hand.length;
   return p.hp
@@ -777,15 +965,31 @@ function powerLabel(p, max) {
 }
 function itemSummary(g) {
   if (!g.stats) return "";
-  const rows = Object.entries(g.stats).map(([name, entry]) =>
-    "<tr><th scope=\"row\">" + name + "</th><td>" + entry.dealt +
-    "</td><td>" + entry.used[0] + "</td><td>" + entry.used[1] + "</td></tr>"
-  ).join("");
-  return '<details class="match-stats" open><summary>Match item statistics</summary>' +
-    '<p>Dealt counts new items added to the match; use counts are per player. Stolen items are not new deals.</p>' +
+  const rows = Object.entries(g.stats)
+    .map(
+      ([name, entry]) =>
+        '<tr><th scope="row">' +
+        name +
+        "</th><td>" +
+        entry.dealt +
+        "</td><td>" +
+        entry.used[0] +
+        "</td><td>" +
+        entry.used[1] +
+        "</td></tr>",
+    )
+    .join("");
+  return (
+    '<details class="match-stats" open><summary>Match item statistics</summary>' +
+    "<p>Dealt counts new items added to the match; use counts are per player. Stolen items are not new deals.</p>" +
     '<table><thead><tr><th scope="col">Item</th><th scope="col">Dealt</th><th scope="col">' +
-    g.players[0].name + ' used</th><th scope="col">' + g.players[1].name +
-    ' used</th></tr></thead><tbody>' + rows + '</tbody></table></details>';
+    g.players[0].name +
+    ' used</th><th scope="col">' +
+    g.players[1].name +
+    " used</th></tr></thead><tbody>" +
+    rows +
+    "</tbody></table></details>"
+  );
 }
 function draw(g) {
   const me = g.players.find((x) => x.id === g.you),
@@ -795,7 +999,7 @@ function draw(g) {
   if (g.shared && g.covered) {
     modal.close();
     main.innerHTML =
-      '<section class="panel handoff"><small>Pass & Play</small><h2>Pass to ' +
+      '<section class="panel handoff terminal"><small class="terminal-label">Pass &amp; Play</small><h2>Pass to ' +
       current.name +
       "</h2><p>Only " +
       current.name +
@@ -807,57 +1011,85 @@ function draw(g) {
     return;
   }
 
-  const seats = g.players
-    .map(
-      (x) =>
-        '<div class="seat ' +
-        (x.id === g.turn ? "active" : "") +
-        '" data-grid="' +
-        x.id +
-        '"><button disabled>' +
-        x.name +
-        (g.difficulty && x !== me ? " · " + g.difficulty : "") +
-        (x === me && !end ? " (you)" : "") +
-        (g.skip && x.id !== g.turn
-          ? '<b class="status"><img alt="" src="' +
-            icon("Jammer") +
-            '">Jammed</b>'
-          : "") +
-        (x.shield
-          ? '<b class="status grid-shield"><img alt="" src="' +
-            icon("Shield") +
-            '">Shield</b>'
-          : "") +
-        '<span class="grid-power">' +
-        powerLabel(x, g.max) +
-        "</span></button></div>",
-    )
-    .join("");
+  const seats =
+    '<div class="seat-bank">' +
+    [me, ...g.players.filter((x) => x !== me)]
+      .map((x) => {
+        const local = x === me;
+        const status =
+          (g.skip && x.id !== g.turn
+            ? '<span class="grid-tag jammed">Jammed</span>'
+            : "") +
+          (x.shield ? '<span class="grid-tag grid-shield">Shield</span>' : "");
+        return (
+          '<section class="seat ' +
+          (local ? "local-grid" : "rival-grid") +
+          (x.id === g.turn && !end ? " active" : "") +
+          '" data-grid="' +
+          x.id +
+          '">' +
+          '<div class="grid-kicker"><small>' +
+          (local ? "A / Local grid" : "B / Rival grid") +
+          "</small>" +
+          status +
+          "</div>" +
+          "<h3>" +
+          x.name +
+          (g.difficulty && !local
+            ? " <span>· " + g.difficulty + "</span>"
+            : "") +
+          '</h3><div class="power-gauge" aria-hidden="true">' +
+          powerSegments(x.hp, g.max) +
+          "</div>" +
+          '<span class="grid-power">' +
+          powerLabel(x, g.max) +
+          "</span></section>"
+        );
+      })
+      .join("") +
+    "</div>";
+  const won = g.turn === g.you;
   const title = end
-    ? g.winner + " wins"
+    ? g.shared
+      ? g.winner + " wins"
+      : won
+        ? "Victory"
+        : "Defeat"
     : turn && !g.shared
       ? "Your turn"
       : current.name + "’s turn";
   main.innerHTML =
-    '<section class="panel"><div class="row"><small>Round ' +
-    g.round +
-    "</small>" +
-    btn("help", "How to play") +
-    btn("history", "Log") +
-    btn("leave", "Leave") +
-    "</div><h2>" +
+    '<section class="panel terminal ' +
+    (end
+      ? "match-result " + (won || g.shared ? "won" : "lost")
+      : "terminal-hud") +
+    '"><div class="hud-header"><div><small class="terminal-label">' +
+    (end ? "Match complete" : "Round " + String(g.round).padStart(2, "0")) +
+    "</small><h2>" +
     title +
-    "</h2>" +
+    "</h2></div>" +
+    (end
+      ? ""
+      : '<div class="row panel-nav">' +
+        btn("help", "Help") +
+        btn("history", "Log") +
+        btn("leave", "Leave") +
+        "</div>") +
+    "</div>" +
+    (end && !g.shared
+      ? '<p class="result-winner">' + g.winner + " kept their grid online.</p>"
+      : "") +
     seats +
     (end
-      ? link && !link.host
-        ? "<p>Waiting for the host to start a rematch.</p>"
-        : btn("reset", "Play again", "hot")
+      ? '<div class="result-actions">' +
+        (link && !link.host
+          ? '<p role="status">Waiting for the host to start a rematch.</p>'
+          : btn("reset", "Rematch", "hot")) +
+        btn("leave", "Main menu") +
+        "</div>" +
+        itemSummary(g)
       : turnPanel(g, me, turn, btn)) +
-    (end ? itemSummary(g) : "") +
-    "<aside>" +
-    g.log.slice(0, 4).join("<br>") +
-    "</aside></section>";
+    "</section>";
   for (const b of main.querySelectorAll(".gear button")) {
     const img = new Image();
     img.alt = "";
@@ -875,11 +1107,17 @@ document.onclick = async (e) => {
   if (!op) return;
   if (op === "online") return onlineMenu();
   if (op === "relay") return entry(op);
-  if (op === "cancel") return menu();
+  if (op === "cancel") {
+    menu();
+    focusPanel();
+    return;
+  }
   if (op === "lifetime") return lifetimePage();
   if (op === "export-stats") {
     const report = JSON.stringify(lifetimeReport(lifetime), null, 2);
-    const url = URL.createObjectURL(new Blob([report], { type: "application/json" }));
+    const url = URL.createObjectURL(
+      new Blob([report], { type: "application/json" }),
+    );
     const a = document.createElement("a");
     a.href = url;
     a.download = "dead-relay-lifetime-statistics.json";
@@ -895,7 +1133,10 @@ document.onclick = async (e) => {
       await navigator.clipboard.writeText(report);
       toast("Statistics copied.");
     } catch {
-      popup("Copy statistics", '<p>Select and copy this report.</p><textarea id="stats-copy" rows="12" readonly></textarea>');
+      popup(
+        "Copy statistics",
+        '<p>Select and copy this report.</p><textarea id="stats-copy" rows="12" readonly></textarea>',
+      );
       const field = $("#stats-copy");
       field.value = report;
       field.focus();
@@ -904,10 +1145,17 @@ document.onclick = async (e) => {
     return;
   }
   if (op === "reset-stats") {
-    if (!confirm("Reset all lifetime statistics on this browser? This cannot be undone.")) return;
+    if (
+      !confirm(
+        "Reset all lifetime statistics on this browser? This cannot be undone.",
+      )
+    )
+      return;
     const cleared = emptyLifetime();
     if (statsStorage && !saveLifetime(statsStorage, cleared)) {
-      toast("Could not reset saved statistics. Browser storage is unavailable.");
+      toast(
+        "Could not reset saved statistics. Browser storage is unavailable.",
+      );
       return;
     }
     lifetime = cleared;
@@ -934,7 +1182,10 @@ document.onclick = async (e) => {
 
   if (op === "shared" || op === "solo") return entry(op);
   if (op === "leave") {
-    if (game.phase === "end" || confirm("End this game?")) menu();
+    if (game.phase === "end" || confirm("End this game?")) {
+      menu();
+      focusPanel();
+    }
     return;
   }
   if (op === "reset" && (!link || link.host)) return restart();
@@ -945,18 +1196,34 @@ document.onclick = async (e) => {
   if (op === "settings") {
     popup(
       "Settings",
-      Object.entries(o)
+      [
+        ["Audio", ["Master", "Music", "Effects"]],
+        ["Display", ["Graphics", "Shadows", "Camera", "Grain", "CRT"]],
+        [
+          "Accessibility & performance",
+          ["Reduced motion", "Low performance", "Compatibility mode"],
+        ],
+      ]
         .map(
-          ([k, v]) =>
-            "<label>" +
-            k +
-            '<input data-key="' +
-            k +
-            '" ' +
-            (typeof v === "boolean"
-              ? 'type="checkbox" ' + (v ? "checked" : "")
-              : 'type="range" value="' + v + '"') +
-            "></label>",
+          ([name, keys]) =>
+            '<fieldset class="settings-group"><legend>' +
+            name +
+            "</legend>" +
+            keys
+              .map(
+                (k) =>
+                  "<label><span>" +
+                  k +
+                  '</span><input data-key="' +
+                  k +
+                  '" ' +
+                  (typeof o[k] === "boolean"
+                    ? 'type="checkbox" ' + (o[k] ? "checked" : "")
+                    : 'type="range" min="0" max="100" value="' + o[k] + '"') +
+                  "></label>",
+              )
+              .join("") +
+            "</fieldset>",
         )
         .join("") + btn("full", "Toggle fullscreen"),
     );
@@ -992,9 +1259,20 @@ document.onclick = async (e) => {
       "How to play",
       "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. Balanced uses roughly equal counts; Variable favours roughly equal, one-third and two-thirds splits while allowing other mixed compositions. Both types are present at the start. With two pulses, the split is always one of each. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Jammer can pair with one Shield, Inverter, Repair Pack or Unstable Battery in either order. Choose one repair type. Discard before modifying a pulse to scan its replacement. Inverter hides the result until routing.</p>" +
         Object.entries(help)
-          .map(([a, v]) => "<p><em>" + a + "</em>" +
-            (a === "Shield" ? " (Uncommon)" : a === "Unstable Battery" ? " (Rare)" : "") +
-            " · " + v + "</p>")
+          .map(
+            ([a, v]) =>
+              "<p><em>" +
+              a +
+              "</em>" +
+              (a === "Shield"
+                ? " (Uncommon)"
+                : a === "Unstable Battery"
+                  ? " (Rare)"
+                  : "") +
+              " · " +
+              v +
+              "</p>",
+          )
           .join("") +
         "<p>In Singleplayer, Easy sometimes guesses and plays one item at most. Medium uses the pulse counts and basic combinations. Hard plans around grid power, shields and item combinations. Pass & Play uses one device. For Online 1v1, host a room and share the code with a friend. Keep both tabs open. Reloading ends the match.</p>",
     );
