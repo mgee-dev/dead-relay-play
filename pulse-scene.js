@@ -50,15 +50,21 @@ export function createPulseScene(hub, core, coil, lamps) {
     0,
     Math.PI / 2,
   );
-  const shield = new T.Mesh(
-    shieldShape,
-    mat({ ...additive, color: ice, side: T.DoubleSide }),
-  );
-  const ribs = new T.LineSegments(
-    new T.EdgesGeometry(shieldShape, 23),
-    new T.LineBasicMaterial({ ...additive, color: ice }),
-  );
-  shield.add(ribs);
+  const barrier = new T.ShaderMaterial({
+    ...additive,
+    side: T.DoubleSide,
+    uniforms: {
+      tint: { value: new T.Color(ice) },
+      envelope: { value: 0 },
+      progress: { value: 0 },
+    },
+    vertexShader:
+      "\n      varying vec3 viewNormal;\n      varying vec3 viewRay;\n      varying vec2 surface;\n      void main() {\n        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);\n        viewNormal = normalMatrix * normal;\n        viewRay = -mvPosition.xyz;\n        surface = uv;\n        gl_Position = projectionMatrix * mvPosition;\n      }\n    ",
+    fragmentShader:
+      "\n      uniform vec3 tint;\n      uniform float envelope;\n      uniform float progress;\n      varying vec3 viewNormal;\n      varying vec3 viewRay;\n      varying vec2 surface;\n      void main() {\n        float fresnel = pow(1.0 - abs(dot(normalize(viewNormal), normalize(viewRay))), 2.2);\n        float ripple = exp(-72.0 * pow(surface.y - (0.18 + progress * 0.71), 2.0));\n        float grid = pow(max(0.0, sin(surface.x * 81.68 + surface.y * 12.0)), 22.0);\n        gl_FragColor = vec4(tint, envelope * (0.055 + fresnel * 0.34 + ripple * 0.18 + grid * fresnel * 0.10));\n        #include <colorspace_fragment>\n      }\n    ",
+  });
+  const shield = new T.Mesh(shieldShape, barrier);
+  shield.visible = false;
   group.add(ribbon.object, wires.object, sparks.object, shield);
 
   let originalCore, originalCoil, originalLamp;
@@ -93,7 +99,9 @@ export function createPulseScene(hub, core, coil, lamps) {
       return camera;
     },
     reset,
-    draw(frame, near, hit, low) {
+    draw(frame, near, hit, quality) {
+      const low = quality === "Low",
+        ultra = quality === "Ultra";
       if (!frame) return reset();
       if (!group.visible) {
         originalCore = core.material.color.clone();
@@ -138,7 +146,11 @@ export function createPulseScene(hub, core, coil, lamps) {
       const surface = blocked && impact ? ice : color;
       light.color.set(surface);
       light.position.set(head[0], head[1] + 0.16, head[2]);
-      light.intensity = energy * power * (impact && hit.surge ? 8.5 : 4.6);
+      light.intensity =
+        energy *
+        power *
+        (impact && hit.surge ? 10.6 : 5.1) *
+        (low ? 0.67 : ultra ? 1.14 : 1);
       light.distance = hit.amplified ? 4 : 3.3;
       shell.visible = body.visible = !impact;
       shell.position.set(...head);
@@ -147,7 +159,7 @@ export function createPulseScene(hub, core, coil, lamps) {
         (flight ? 0.075 + t * 0.04 : 0.025 + energy * 0.13) * power;
       shell.scale.set(radius, radius * 0.77, radius * (flight ? 1.9 : 1));
       body.scale.copy(shell.scale).multiplyScalar(0.69);
-      shell.rotation.set(t * 2, side * t * 3, t * 4);
+      shell.rotation.set(t * 2, side * t * (hit.surge ? 5 : 1.4), t * 4);
       body.rotation.copy(shell.rotation);
       shell.material.color.set(color);
       core.material.color
@@ -162,7 +174,7 @@ export function createPulseScene(hub, core, coil, lamps) {
         impact ? fade : flight ? t * 0.28 : 0,
       );
 
-      ribbon.object.material.opacity = 0.88;
+      ribbon.object.material.opacity = hit.surge ? 0.89 : 0.62;
       wires.object.material.color.set(surface);
       wires.object.material.opacity =
         (charge ? energy : impact ? fade : 0.86) * 0.9;
@@ -178,7 +190,7 @@ export function createPulseScene(hub, core, coil, lamps) {
         }
       }
       if (flight) {
-        const steps = low ? 9 : 21;
+        const steps = low ? 9 : ultra ? 28 : 19;
         for (let i = 0; i < steps; i++) {
           const a = i / steps;
           const b = (i + 1) / steps;
@@ -224,8 +236,8 @@ export function createPulseScene(hub, core, coil, lamps) {
         const envelope = flight ? Math.min(1, (t - 0.76) / 0.24) : 1 - t / 0.78;
         shield.position.set(0, 0.12, endZ);
         shield.scale.set(0.83 + (impact ? t * 0.22 : 0), 0.64, 0.5);
-        shield.material.opacity = envelope * 0.19;
-        ribs.material.opacity = envelope * 0.74;
+        barrier.uniforms.envelope.value = envelope;
+        barrier.uniforms.progress.value = impact ? t : 0;
       }
       if (impact && hit.surge) {
         const contact = blocked ? [0, 0.5, endZ - side * 0.25] : head;
@@ -241,7 +253,7 @@ export function createPulseScene(hub, core, coil, lamps) {
         }
       }
       if (impact && !low) {
-        const count = hit.surge ? (hit.amplified ? 29 : 16) : 6;
+        const count = hit.surge ? (hit.amplified ? (ultra ? 36 : 25) : 15) : 5;
         for (let i = 0; i < count; i++) {
           const a = i * 2.4;
           const spread = (0.12 + (i % 7) * 0.067) * power * (1 + t * 2.8);

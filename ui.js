@@ -1,3 +1,4 @@
+import { graphicsPresets, graphicsQuality } from "./graphics-quality.js?v=graphics2";
 import { opponents, selectOpponent, opponentName, rerollOpponent } from "./opponents.js?v=ai2";
 import {
   beginHistory,
@@ -14,7 +15,7 @@ import {
   paintWinChart,
 } from "./history-view.js?v=robots1";
 import { room, guestView, readView, validCode } from "./online.js?v=ai2";
-import { createMotion } from "./motion.js?v=robots1";
+import { createMotion } from "./motion.js?v=graphics2";
 import { mountReplay } from "./replay-view.js?v=robots1";
 import { itemVisual } from "./item-visual.js?v=replay1";
 import { grab } from "./grab.js";
@@ -85,7 +86,7 @@ const o = {
   Master: 60,
   Music: 35,
   Effects: 60,
-  Graphics: true,
+  "Graphics quality": "High",
   Shadows: true,
   Camera: true,
   Grain: true,
@@ -101,6 +102,7 @@ for (const key of Object.keys(o)) {
         ? Math.max(0, Math.min(100, saved[key]))
         : saved[key];
 }
+o["Graphics quality"] = graphicsQuality(saved);
 if (matchMedia("(prefers-reduced-motion)").matches) o["Reduced motion"] = true;
 let scene,
   game,
@@ -108,6 +110,7 @@ let scene,
   link = null,
   replay = null;
 function apply() {
+  o["Low performance"] = o["Graphics quality"] === "Low";
   document.body.className = [
     o.Grain && !o["Low performance"] ? "grain" : "",
     o.CRT ? "crt" : "",
@@ -140,9 +143,10 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=robots1")
+  import("./scene.js?v=graphics2")
     .then((m) => {
-      scene = m.create();
+      if (o["Compatibility mode"] || $("#scene").classList.contains("motion")) return;
+      scene = m.create(o);
       apply();
       const canvas = $("#scene canvas");
       canvas.addEventListener("webglcontextlost", compatibility, {
@@ -866,7 +870,7 @@ function updateOpponentPreview() {
   preview.hidden = !profile;
   $("#opponent-random").hidden = !!profile;
   if (profile) {
-    preview.src = "./assets/opponents/" + picker.value + "-portrait.webp";
+    preview.src = "./assets/opponents/" + picker.value + "-portrait.webp?v=graphics2";
     preview.alt = profile.name + " in the relay chamber";
   } else preview.removeAttribute("src");
   $("#opponent-title").textContent = profile?.title ?? "Any of five robots";
@@ -1476,10 +1480,10 @@ document.onclick = async (e) => {
       "Settings",
       [
         ["Audio", ["Master", "Music", "Effects"]],
-        ["Display", ["Graphics", "Shadows", "Camera", "Grain", "CRT"]],
+        ["Display", ["Graphics quality", "Shadows", "Camera", "Grain", "CRT"]],
         [
           "Accessibility & performance",
-          ["Reduced motion", "Low performance", "Compatibility mode"],
+          ["Reduced motion", "Compatibility mode"],
         ],
       ]
         .map(
@@ -1488,8 +1492,12 @@ document.onclick = async (e) => {
             name +
             "</legend>" +
             keys
-              .map(
-                (k) =>
+              .map((k) => k === "Graphics quality"
+                ? '<label><span>Graphics quality</span><select data-key="Graphics quality">' +
+                  Object.keys(graphicsPresets).map(quality =>
+                    '<option' + (quality === o[k] ? ' selected' : '') + '>' + quality + '</option>',
+                  ).join("") + '</select></label>'
+                :
                   "<label><span>" +
                   k +
                   '</span><input data-key="' +
@@ -1508,7 +1516,7 @@ document.onclick = async (e) => {
     modal.oninput = (e) => {
       const x = e.target;
       if (x.dataset.key) {
-        o[x.dataset.key] = x.type === "range" ? +x.value : x.checked;
+        o[x.dataset.key] = x.tagName === "SELECT" ? x.value : x.type === "range" ? +x.value : x.checked;
         apply();
         if (x.dataset.key === "Compatibility mode") {
           if (o[x.dataset.key]) compatibility();
