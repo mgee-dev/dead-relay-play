@@ -894,6 +894,9 @@ dialog legend {
   gap: 10px;
   border-bottom: 1px solid #354044;
 }
+.settings-group select {
+  min-width: 112px;
+}
 .settings-group input[type="checkbox"] {
   width: 22px;
   height: 22px;

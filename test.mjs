@@ -1,3 +1,4 @@
+import { graphicsPresets, graphicsQuality } from "./graphics-quality.js";
 import { decide, evaluate, observe } from "./ai/evaluate.js";
 import { legalActions, itemOutcomes } from "./ai/actions.js";
 import { difficulties } from "./ai/difficulty.js";
@@ -1495,4 +1496,16 @@ test("seat-swapped benchmarks account for each result and separate the difficult
   }
   assert.ok(mediumWins / 5 > 0.54);
   assert.ok(hardWins / 5 > 0.51);
+});
+
+test("graphics preferences migrate without enabling Ultra and keep explicit choices", () => {
+  assert.equal(graphicsQuality(), "High");
+  assert.equal(graphicsQuality({ Graphics: false }), "Low");
+  assert.equal(graphicsQuality({ Graphics: true, "Low performance": true }), "Low");
+  assert.equal(graphicsQuality({ "Graphics quality": "High", "Low performance": true }), "High");
+  assert.equal(graphicsQuality({ "Graphics quality": "Ultra" }), "Ultra");
+  assert.equal(graphicsQuality({ "Graphics quality": "constructor" }), "High");
+  assert.equal(graphicsQuality({ "Graphics quality": { toString: "invalid" } }), "High");
+  assert.equal(graphicsPresets.Low.shadow, 0);
+  assert.ok(graphicsPresets.Ultra.texture > graphicsPresets.High.texture);
 });

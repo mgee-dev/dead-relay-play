@@ -1,6 +1,9 @@
 import * as T from "./three/three.module.min.js";
 import { opponents, opponentId } from "./opponents.js?v=robots1";
 
+import { batchParts } from "./surfaces.js?v=graphics2";
+import { fitRobot } from "./robot-fittings.js?v=graphics2";
+
 const black = 0x171b1d,
   steel = 0x647076,
   dark = 0x28373d,
@@ -86,6 +89,7 @@ function buildEcho({ box, round, orb, part, head, body, emitter }) {
   d(0x181619, 0, 2.56, 0, 0.78, 0.56, 0.74, round);
   d(0xe3aa51, 0, 2.4, 0, 0.79, 0.07, 0.76, round);
   const chest = body.children[0];
+  for (const mesh of [chest, ...eyes]) mesh.userData.animated = true;
   return (breath, glance, tilt, blink) => {
     chest.scale.y = 1.1 + 0.045 * breath;
     eyes.forEach((eye, i) => {
@@ -193,6 +197,7 @@ function buildFlux({ round, oct, orb, part, head, body, emitter }) {
   h(steel, 0.22, -0.11, 0.44, 0.57, 0.13, 0.16);
   const lead = h(0x65473f, -0.55, -0.11, 0.12, 0.42, 0.17, 0.17, orb);
   lead.rotation.z = 0.36;
+  lead.userData.animated = true;
   h(black, 0.08, 0.97, -0.14, 0.08, 0.55, 0.08).rotation.z = -0.23;
   h(brass, 0.16, 1.2, -0.14, 0.08, 0.1, 0.09);
   return (_, glance, tilt, blink, t) => {
@@ -239,6 +244,7 @@ function buildCipher({ round, oct, orb, part, head, body, emitter }) {
     h(emitter, s * 0.43, s === 1 ? 1.32 : 1.25, -0.14, 0.043, 0.049, 0.039);
   }
   const scan = h(emitter, 0, 0.13, 0.427, 0.29, 0.027, 0.026);
+  scan.userData.animated = true;
   h(0x6b858d, 0, -0.078, 0.38, 0.39, 0.22, 0.16, orb);
   return (_, glance, tilt) => {
     scan.position.x = 0.2 * (glance - tilt);
@@ -262,6 +268,7 @@ function buildApex({ oct, pyramid, part, head, body, emitter }) {
     b(oxide, s * 1.35, 0.34, 1.34, 0.27, 0.06, 0.061);
     const vane = h(0x60686b, s * 0.51, 0.71, -0.12, 0.29, 0.55, 0.49, pyramid);
     vane.rotation.z = s * 0.28;
+    vane.userData.animated = true;
     vanes.push(vane);
   }
   h(0x323e45, 0, 0.32, 0, 1.14, 1.03, 0.94, pyramid);
@@ -284,7 +291,7 @@ const models = {
   apex: buildApex,
 };
 
-export function createRobot(identity) {
+export function createRobot(identity, surfaces) {
   const id = opponentId(identity),
     mood = profile[id];
   const root = new T.Group(),
@@ -305,23 +312,25 @@ export function createRobot(identity) {
   for (const geometry of [box, round, oct, pyramid, orb])
     geometries.add(geometry);
   function part(parent, color, x, y, z, w, h, d, geometry = box) {
-    if (typeof color === "number" && !finishes.has(color))
-      finishes.set(
+    if (typeof color === "number" && !finishes.has(color)) {
+      const rubber =
+        color === black || color === 0x181619 || color === 0x151b1d;
+      const finish = new T.MeshStandardMaterial({
         color,
-        new T.MeshStandardMaterial({
-          color,
-          flatShading: true,
-          roughness: echo ? 0.67 : 0.56,
-          metalness: echo ? 0 : 0.17,
-        }),
-      );
+        flatShading: true,
+        roughness: rubber ? 0.82 : 0.57,
+        metalness: rubber ? 0.06 : 0.43,
+      });
+      finishes.set(color, rubber ? finish : surfaces.metal(finish));
+    }
     const mesh = new T.Mesh(
       geometry,
       typeof color === "number" ? finishes.get(color) : color,
     );
     mesh.position.set(x, y, z);
     mesh.scale.set(w, h, d);
-    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.castShadow = Math.max(w, h, d) > 0.27;
+    mesh.receiveShadow = true;
     geometries.add(geometry);
     parent.add(mesh);
     return mesh;
@@ -337,6 +346,20 @@ export function createRobot(identity) {
     body,
     emitter,
   });
+  const drive = fitRobot(id, { part, body, head, round, oct, emitter });
+  const groups = [];
+  root.traverse((object) => {
+    if (object.children.length) groups.push(object);
+  });
+  for (const group of groups)
+    batchParts(
+      group,
+      (object) =>
+        object.isMesh &&
+        !object.children.length &&
+        !object.userData.animated &&
+        !object.castShadow,
+    );
   const baseColor = emitter.color.clone();
   const smooth = (x) => T.MathUtils.smoothstep(x, 0, 1);
   const reactionColors = {
@@ -386,13 +409,20 @@ export function createRobot(identity) {
         -mood.turn * glance + 0.06 * tilt,
         mood.roll * (tilt - 0.35 * glance),
       );
-      emitter.color.copy(baseColor).lerp(accent, 0.36 * gesture);
+      emitter.color.copy(baseColor).lerp(accent, 0.41 * gesture);
+      drive(head.position, gesture);
       animate(b, glance, tilt, blink, low ? Math.floor(t / 100) * 100 : t);
     },
     dispose() {
       root.removeFromParent();
+      root.traverse((mesh) => {
+        if (mesh.isInstancedMesh) mesh.dispose();
+      });
       for (const geometry of geometries) geometry.dispose();
-      for (const material of finishes.values()) material.dispose();
+      for (const material of finishes.values()) {
+        surfaces.release(material);
+        material.dispose();
+      }
       emitter.dispose();
     },
   };

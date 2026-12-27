@@ -35,3 +35,7 @@ Singleplayer offers Echo, Bastion, Flux, Cipher and Apex at every difficulty. Th
 Saved presets can include a robot or Random Opponent. Older presets and singleplayer records use Echo. Earlier solo lifetime totals belong to Echo, the original model and AI. New matches record the resolved robot for history filters and replays.
 
 Three.js constructs the active robot in the existing chamber and disposes of the previous model on a switch. The other renderer loads the selected robot's WebP chamber image and cropped idle sheet. Reduced motion holds a still pose. The preview portraits and compatibility frames were rendered from the procedural models.
+
+## Graphics
+
+See the [Graphics Engine guide](docs/graphics-engine.md) for quality settings, compatibility rendering, and before-and-after captures.

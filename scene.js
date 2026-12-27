@@ -1,4 +1,14 @@
-import { createRobot } from "./robot-models.js?v=robots1";
+import { createRobot } from "./robot-models.js?v=graphics2";
+import {
+  createSurfaces,
+  batchParts,
+  disposeGraphics,
+} from "./surfaces.js?v=graphics2";
+import { fitConsole } from "./console-model.js?v=graphics2";
+import {
+  graphicsPresets,
+  graphicsQuality,
+} from "./graphics-quality.js?v=graphics2";
 import { opponentId } from "./opponents.js?v=robots1";
 import * as T from "./three/three.module.min.js";
 import {
@@ -6,8 +16,8 @@ import {
   deckTexture,
   labelTexture,
   softLightTexture,
-} from "./room.js?v=chamber1";
-import { createPulseScene } from "./pulse-scene.js?v=chamber1";
+} from "./room.js?v=graphics2";
+import { createPulseScene } from "./pulse-scene.js?v=graphics2";
 const black = 0x181619,
   iron = 0x68646a,
   wood = 0x80422c,
@@ -157,12 +167,18 @@ function prop(name) {
   }
   return g;
 }
-export function create() {
-  const r = new T.WebGLRenderer({ alpha: true }),
+export function create(options) {
+  const r = new T.WebGLRenderer({
+      alpha: true,
+      antialias: graphicsQuality(options) !== "Low",
+    }),
     s = new T.Scene(),
     cam = new T.PerspectiveCamera(50, 1, 0.1, 50);
   const canvas = r.domElement;
-  canvas.style.imageRendering = "pixelated";
+  r.toneMapping = T.ACESFilmicToneMapping;
+  r.shadowMap.type = T.PCFShadowMap;
+  r.shadowMap.autoUpdate = false;
+  const surfaces = createSurfaces(r, s);
   document.querySelector("#scene").append(canvas);
   const models = {},
     icons = {};
@@ -192,15 +208,18 @@ export function create() {
     icons[n] = canvas.toDataURL();
     s.add(obj);
   }
-  s.background = new T.Color(0x0b1418);
-  s.fog = new T.FogExp2(0x14242b, 0.05);
-  buildChamber(s);
-  const b = (...a) => mesh(s, ...a);
+  s.background = new T.Color(0x10191f);
+  s.fog = new T.FogExp2(0x25323a, 0.038);
+  const fine = buildChamber(s, surfaces);
+  batchParts(fine, () => true);
+  const deck = new T.Group();
+  s.add(deck);
+  const b = (...a) => mesh(deck, ...a);
   const table = b(0xffffff, 0, -0.2, 0, 7, 0.4, 10);
   table.material = new T.MeshStandardMaterial({
     map: deckTexture(),
-    roughness: 0.54,
-    metalness: 0.27,
+    roughness: 0.47,
+    metalness: 0.48,
   });
   b(0x243035, 0, -0.49, 0, 7.26, 0.19, 10.34);
   b(0x162128, 0, -0.9, 0, 5.9, 0.7, 8.9);
@@ -213,12 +232,22 @@ export function create() {
       b(0x495356, 3.56 * side, 0.058, z, 0.29, 0.112, 0.27);
   }
 
+  for (const side of [-1, 1]) {
+    b(0x161d20, 2.98 * side, 0.028, 0, 0.36, 0.057, 8.95);
+    b(0x536461, 2.94 * side, 0.054, 0, 0.08, 0.033, 8.74);
+    for (const z of [-3.91, -2.05, 2.05, 3.91]) {
+      b(0x252c2e, 2.94 * side, 0.087, z, 0.25, 0.099, 0.139);
+      b(0x94928a, 2.94 * side, 0.136, z, 0.171, 0.02, 0.087);
+    }
+  }
+  batchParts(deck, (child) => child !== table && child.geometry === cube, 2);
+
   // The charge, pulse choreography and terminals share these hub coordinates.
   const hub = new T.Group();
   s.add(hub);
   hub.position.z = 0.28;
   const node = (...args) => mesh(hub, ...args);
-  const lamp = new T.MeshBasicMaterial({ color: 0x72ffe0 });
+  const lamp = new T.MeshBasicMaterial({ color: 0x92d9be });
   const stationColors = [new T.Color(0xffb47b), new T.Color(0x7cdbc9)];
   const gridLamps = stationColors.map(
     (color) => new T.MeshBasicMaterial({ color }),
@@ -296,6 +325,7 @@ export function create() {
     new T.OctahedronGeometry(),
   );
   core.material = lamp;
+  const console = fitConsole(hub, surfaces);
   const rotor = new T.Group();
   hub.add(rotor);
   const ring = mesh(
@@ -330,62 +360,103 @@ export function create() {
     node(housing, side * 1.21, 0.22, 0, 0.38, 0.28, 0.66);
     node(brass, side * 1.29, 0.374, 0, 0.12, 0.027, 0.44);
   }
-  // Batch repeated metalwork and contacts while leaving moving parts separate.
-  const sockets = new Map();
+  // Batch fixed metalwork without changing the console or pulse pivots.
   for (const child of hub.children) {
-    if (child.geometry !== cube) continue;
-    if (!sockets.has(child.material)) sockets.set(child.material, []);
-    sockets.get(child.material).push(child);
+    if (child.geometry === cube && child.material.isMeshStandardMaterial)
+      surfaces.metal(child.material);
   }
-  for (const [material, parts] of sockets) {
-    if (parts.length < 3) continue;
-    const batch = new T.InstancedMesh(cube, material, parts.length);
-    batch.castShadow = batch.receiveShadow = true;
-    parts.forEach((part, i) => {
-      part.updateMatrix();
-      batch.setMatrixAt(i, part.matrix);
-      part.removeFromParent();
-    });
-    hub.add(batch);
-  }
+  batchParts(hub, (child) => child.geometry === cube);
+  batchParts(rotor, (child) => child.geometry === cube);
   let last = 0,
     dirty = true,
-    opt = {};
+    shadowDirty = true,
+    opt = {},
+    quality,
+    profile = graphicsPresets.High,
+    adaptive = 1,
+    nextAdapt = 0,
+    slowFrames = 0,
+    goodFrames = 0,
+    lastShadow = 0;
   let identity = "echo",
-    robot = createRobot(identity);
+    robot = createRobot(identity, surfaces);
   s.add(robot.root);
   canvas.dataset.opponent = identity;
   let previousRound = 0,
     previousPhase;
-  const key = new T.DirectionalLight(0xe4e9e5, 2.48);
-  key.position.set(-3, 7, 3.4);
+  const key = new T.DirectionalLight(0xffe1bf, 2.15);
+  key.position.set(-3.8, 6.4, 2.5);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
-  Object.assign(key.shadow.camera, { left: -7, right: 7, top: 8, bottom: -8 });
-  key.shadow.normalBias = 0.022;
-  const rim = new T.PointLight(0xff7b3c, 38, 7.8);
-  rim.position.set(-1.15, 3.4, -5.8);
-  const edge = new T.DirectionalLight(0x78c7c5, 0.98);
+  Object.assign(key.shadow.camera, {
+    left: -6,
+    right: 6,
+    top: 7.2,
+    bottom: -6.7,
+    far: 25,
+  });
+  key.shadow.normalBias = 0.027;
+  key.shadow.bias = -0.0004;
+  const rim = new T.PointLight(0xff995f, 26, 7.8);
+  rim.position.set(-2.25, 3.5, -5.25);
+  const edge = new T.DirectionalLight(0xa1ccda, 1.8);
   edge.position.set(4, 3, -5);
-  s.add(key, rim, edge, new T.HemisphereLight(0xb2cdd8, 0x50382d, 0.72));
+  const fill = new T.DirectionalLight(0xc3cacc, 0.72);
+  fill.position.set(1.85, 2.31, 5.6);
+  s.add(key, rim, edge, fill, new T.HemisphereLight(0xb2c4cb, 0x685245, 0.91));
   const lightTexture = softLightTexture();
+  for (const [x, z, w, d, y] of [
+    [0, 0.28, 3.7, 2.84, 0.008],
+    [-1.34, -4.5, 0.9, 0.84, 0.014],
+    [1.34, -4.5, 0.9, 0.84, 0.014],
+    [0, 3.22, 2.8, 1.34, 0.01],
+    [0, -2.66, 2.8, 1.09, 0.009],
+  ]) {
+    const shadow = new T.Mesh(
+      new T.PlaneGeometry(w, d),
+      new T.MeshBasicMaterial({
+        color: 0x000000,
+        map: lightTexture,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.4,
+      }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(x, y, z);
+    surfaces.contact(shadow);
+    s.add(shadow);
+  }
   const haze = [];
   for (const side of [-1, 1]) {
     const mist = new T.Sprite(
       new T.SpriteMaterial({
         map: lightTexture,
         color: 0x4299a2,
-        opacity: 0.13,
+        opacity: 0.078,
         transparent: true,
         blending: T.AdditiveBlending,
         depthWrite: false,
       }),
     );
     mist.position.set(side * 3.12, 2.2, -7.47);
-    mist.scale.set(1.78, 4.7, 1);
+    mist.scale.set(1.48, 4.08, 1);
     s.add(mist);
     haze.push(mist);
   }
+  const pool = new T.Mesh(
+    new T.PlaneGeometry(3.16, 4.4),
+    new T.MeshBasicMaterial({
+      map: lightTexture,
+      color: 0xe2a968,
+      opacity: 0.075,
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  );
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.set(-1.34, 0.003, -1.7);
+  s.add(pool);
   const spill = new T.Mesh(
     new T.PlaneGeometry(1, 1),
     new T.MeshBasicMaterial({
@@ -400,7 +471,15 @@ export function create() {
   spill.rotation.x = -Math.PI / 2;
   spill.visible = false;
   hub.add(spill);
-  let itemLightUntil = 0;
+  let itemLightUntil = 0,
+    pulsePhase,
+    disposed = false,
+    framing = 0,
+    frameTarget = 0;
+  const accent = new T.PointLight(0x75baa9, 0, 3.1);
+  accent.position.set(0, 0.66, 0.53);
+  s.add(accent);
+  pool.visible = false;
   const root = canvas.parentElement;
   function resize() {
     dirty = true;
@@ -412,9 +491,8 @@ export function create() {
         : small
           ? Math.min(w * 1.15, innerHeight * 0.58)
           : innerHeight;
-    r.setPixelRatio(opt["Low performance"] ? 0.46 : opt.Graphics ? 0.82 : 0.62);
-    canvas.style.imageRendering =
-      opt.Graphics && !opt["Low performance"] ? "auto" : "pixelated";
+    const ratio = innerWidth <= 900 ? profile.mobile : profile.ratio;
+    r.setPixelRatio(Math.max(profile.min, ratio * adaptive));
     r.setSize(w, h);
     document.body.style.setProperty("--table-height", h + "px");
     cam.clearViewOffset();
@@ -426,32 +504,81 @@ export function create() {
   const observer = new ResizeObserver(resize);
   observer.observe(root);
   const pulse = createPulseScene(hub, core, coil, gridLamps);
-  let pulsePhase,
-    disposed = false;
+  let surfacesPending = false,
+    surfaceTimer;
+  function visible() {
+    if (disposed) return;
+    r.setAnimationLoop(document.hidden ? null : draw);
+    dirty = true;
+    last = 0;
+  }
+  document.addEventListener("visibilitychange", visible);
   function draw(t, force = false) {
     if (
       document.hidden ||
       (!dirty && opt["Reduced motion"]) ||
-      (!force && t - last < (opt["Low performance"] ? 65 : 32))
+      (!force && t - last < profile.interval - 1)
     )
       return;
+    const elapsed = t - last;
+    const needsShadow =
+      shadowDirty || (quality === "Ultra" && t - lastShadow > 112);
+    if (needsShadow && r.shadowMap.enabled) {
+      r.shadowMap.needsUpdate = true;
+      lastShadow = t;
+      shadowDirty = false;
+    }
     dirty = false;
     last = t;
+    if (elapsed > 0 && elapsed < 350 && !opt["Reduced motion"] && !force) {
+      if (elapsed > profile.interval * 1.67) {
+        slowFrames++;
+        goodFrames = 0;
+      } else {
+        goodFrames++;
+        slowFrames = Math.max(0, slowFrames - 1);
+      }
+      if (
+        t > nextAdapt &&
+        (slowFrames > 18 || (goodFrames > 150 && adaptive < 1))
+      ) {
+        adaptive = T.MathUtils.clamp(
+          adaptive + (slowFrames > 18 ? -0.1 : 0.07),
+          profile.min / profile.ratio,
+          1,
+        );
+        goodFrames = slowFrames = 0;
+        nextAdapt = t + 3500;
+        resize();
+      }
+    }
     const a = opt["Reduced motion"] || !opt.Camera ? 0 : Math.sin(t * 0.00063);
-    const sway = opt.Camera && !opt["Low performance"] ? pulse.camera : 0;
-    cam.position.set(0.07 * a, 4.65 - Math.abs(sway), 7.55 - sway);
-    cam.lookAt(0, 0.72, -0.81 + sway * 1.8);
-    const still = opt["Reduced motion"];
+    const still = opt["Reduced motion"],
+      low = quality === "Low";
+    const sway = opt.Camera && !still && !low ? pulse.camera * 0.52 : 0;
+    framing += (frameTarget - framing) * (still || !opt.Camera ? 1 : 0.092);
+    cam.position.set(
+      0.054 * a,
+      4.74 - Math.abs(sway) + framing * 0.08,
+      7.78 - sway + framing * 0.23,
+    );
+    cam.lookAt(0, 0.77, -0.87 + sway * 1.1);
+    const strength = pulse.spillLight.intensity / 7;
+    console.pose(still ? 0 : t, strength, pulse.spillLight.color, low);
     const phase = still ? 0 : (t % 5000) / 5000;
     const breath = Math.sin(phase * Math.PI * 2);
     rotor.rotation.y = still ? 0 : t * 0.00028;
     core.rotation.y = still ? 0 : t * 0.00072;
-    core.position.y = 0.83 + 0.08 * breath;
-    robot.pose(t, still, opt["Low performance"]);
-    rim.intensity = 43 + breath * 1.5;
+    core.position.y = 0.78 + 0.045 * breath;
+    robot.pose(t, still, low);
+    rim.intensity = low ? 16 : 25 + breath * 1.8;
+    fine.visible = quality === "Ultra";
+    pool.visible = quality !== "Low";
     if (!pulsePhase) {
       const itemFade = Math.max(0, (itemLightUntil - t) / 570);
       spill.visible = itemFade > 0 && !opt["Low performance"] && !still;
+      accent.color.copy(spill.material.color);
+      accent.intensity = still || low ? 0 : itemFade * 3.7;
       if (spill.visible) {
         spill.position.set(0, 0.08, 0);
         spill.scale.set(3.55, 3.55, 1);
@@ -460,12 +587,24 @@ export function create() {
     }
     r.render(s, cam);
     canvas.dataset.rendered = "true";
+    if (!surfacesPending) canvas.dataset.materials = "ready";
+    // Let the chamber paint before compiling the detailed material variant.
+    if (surfacesPending && surfaceTimer === undefined) {
+      surfaceTimer = setTimeout(() => {
+        surfaceTimer = undefined;
+        if (disposed || document.hidden) return;
+        surfaces.update(profile);
+        surfacesPending = false;
+        dirty = true;
+      }, 96);
+    }
   }
-  r.setAnimationLoop(draw);
+  visible();
   return {
     drawPulse(frame, near, hit) {
       if (disposed) return;
-      pulse.draw(frame, near, hit, opt["Low performance"]);
+      pulse.draw(frame, near, hit, quality ?? "High");
+      accent.intensity = 0;
       const phaseChanged = frame?.phase !== pulsePhase;
       pulsePhase = frame?.phase;
       const light = pulse.spillLight;
@@ -475,7 +614,7 @@ export function create() {
         const size = hit.amplified ? 3.4 : 2.52;
         spill.scale.set(size, size * 0.86, 1);
         spill.material.color.copy(light.color);
-        spill.material.opacity = Math.min(0.34, light.intensity * 0.039);
+        spill.material.opacity = Math.min(0.29, light.intensity * 0.028);
       }
       dirty = true;
       draw(performance.now(), phaseChanged);
@@ -486,6 +625,7 @@ export function create() {
     itemLight(name) {
       if (!name) {
         itemLightUntil = 0;
+        accent.intensity = 0;
         spill.visible = false;
         dirty = true;
         return;
@@ -512,13 +652,21 @@ export function create() {
       return [project(core.position.y, 0), project(0.27, near ? 2.95 : -2.95)];
     },
     dispose() {
+      if (disposed) return;
       disposed = true;
       observer.disconnect();
+      clearTimeout(surfaceTimer);
+      document.removeEventListener("visibilitychange", visible);
       r.setAnimationLoop(null);
       removeEventListener("resize", resize);
       pulse.dispose();
       robot.dispose();
+      key.shadow.dispose();
+      disposeGraphics(s);
+      surfaces.dispose();
+      if (!r.getContext().isContextLost()) r.forceContextLoss();
       r.dispose();
+      canvas.remove();
     },
     pickup(name) {
       const model = models[name];
@@ -554,11 +702,12 @@ export function create() {
     },
     update(o, g) {
       dirty = true;
+      shadowDirty = true;
       const selected = opponentId(g?.opponent);
       if (selected !== identity) {
         robot.dispose();
         identity = selected;
-        robot = createRobot(identity);
+        robot = createRobot(identity, surfaces);
         s.add(robot.root);
         canvas.dataset.opponent = identity;
         previousRound = 0;
@@ -579,20 +728,45 @@ export function create() {
       }
 
       lamp.color.set(
-        g?.mult === 2 ? 0xffb745 : g?.inverted ? 0xc699ff : 0x72ffe0,
+        g?.mult === 2 ? 0xeeb371 : g?.inverted ? 0xb998df : 0x92d9be,
       );
       for (let i = 0; i < gridLamps.length; i++)
         gridLamps[i].color.copy(
           g?.mult === 2 || g?.inverted ? lamp.color : stationColors[i],
         );
-      const change =
-        opt.Graphics === undefined ||
-        opt.Graphics !== o.Graphics ||
-        opt["Low performance"] !== o["Low performance"];
+      frameTarget = g ? 0 : 1;
       opt = { ...o };
-      if (change) resize();
-      r.shadowMap.enabled = o.Shadows && !o["Low performance"];
-      for (const mist of haze) mist.visible = !o["Low performance"];
+      const nextQuality = graphicsQuality(o);
+      if (nextQuality !== quality) {
+        surfacesPending = !canvas.dataset.rendered && nextQuality !== "Low";
+        clearTimeout(surfaceTimer);
+        surfaceTimer = undefined;
+        quality = nextQuality;
+        profile = graphicsPresets[quality];
+        adaptive = 1;
+        slowFrames = goodFrames = 0;
+        key.shadow.map?.dispose();
+        key.shadow.map = null;
+        key.shadow.mapSize.set(profile.shadow || 1024, profile.shadow || 1024);
+        r.toneMapping =
+          quality === "Ultra" ? T.AgXToneMapping : T.ACESFilmicToneMapping;
+        r.toneMappingExposure = profile.exposure;
+        canvas.dataset.quality = quality;
+        if (!surfacesPending) surfaces.update(profile);
+        resize();
+      }
+      fill.visible = quality !== "Low";
+      edge.intensity = quality === "Low" ? 0.9 : 1.8;
+      const enabled = o.Shadows && profile.shadow > 0;
+      if (!enabled && key.shadow.map) {
+        key.shadow.map.dispose();
+        key.shadow.map = null;
+      }
+      r.shadowMap.enabled = enabled;
+      for (const mist of haze) {
+        mist.visible = quality !== "Low";
+        mist.material.opacity = quality === "Ultra" ? 0.132 : 0.075;
+      }
       for (const m of Object.values(models)) m.visible = false;
       const list = g
         ? g.covered || g.phase === "end"

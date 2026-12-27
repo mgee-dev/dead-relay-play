@@ -3,6 +3,9 @@ export function createMotion() {
   const root = document.querySelector("#scene");
   const canvas = document.createElement("canvas"),
     ctx = canvas.getContext("2d");
+  const crop = [110, 43, 340, 255],
+    columns = 5,
+    frames = 15;
   let sheet,
     idle,
     chosen,
@@ -32,18 +35,15 @@ export function createMotion() {
       chosen !== readyId
     )
       return;
-    const echo = readyId === "echo",
-      cols = 6,
-      frames = echo ? 24 : 18;
-    const [x, y, w, h] = echo ? [161, 78, 201, 177] : [129, 50, 266, 224];
+    const [x, y, w, h] = crop;
     const t = performance.now(),
       offset = t < reactionUntil ? reactionOffset : 0;
     const i =
       (Math.floor((t * frames) / opponents[readyId].idleMs) + offset) % frames;
     ctx.drawImage(
       idle,
-      (i % cols) * w,
-      Math.floor(i / cols) * h,
+      (i % columns) * w,
+      Math.floor(i / columns) * h,
       w,
       h,
       x,
@@ -55,9 +55,11 @@ export function createMotion() {
   let loop;
   function schedule() {
     clearInterval(loop);
-    if (!reduced) loop = setInterval(idleFrame, slow ? 166 : 83);
+    loop = null;
+    if (!reduced && !document.hidden)
+      loop = setInterval(idleFrame, slow ? 166 : 83);
   }
-  schedule();
+  document.addEventListener("visibilitychange", schedule);
   const props = document.createElement("div");
   props.className = "table-props";
   root.replaceChildren(canvas, props);
@@ -72,21 +74,34 @@ export function createMotion() {
     if (loaded && sheet?.complete && sheet.naturalWidth)
       ctx.drawImage(sheet, 0, 0);
   }
+  function frameAsset(id, suffix) {
+    const file =
+      id === "echo" ? (suffix ? "idle" : "hub") : "opponents/" + id + suffix;
+    return new URL("./assets/" + file + ".webp?v=graphics2", import.meta.url)
+      .href;
+  }
+  function loadIdle() {
+    if (reduced || !loaded || chosen !== readyId || idle) return;
+    idle = new Image();
+    idle.src = frameAsset(readyId, "-idle");
+  }
   function loadOpponent(id) {
     if (chosen === id) return;
     chosen = id;
-    const image = new Image(),
-      sprites = new Image();
+    reactionUntil = 0;
+    loaded = false;
     idle = null;
+    const image = new Image();
     image.onload = () => {
       if (chosen !== id || sheet !== image) return;
       canvas.width = image.naturalWidth;
       canvas.height = image.naturalHeight;
       loaded = true;
       readyId = id;
-      idle = sprites;
+      root.classList.remove("fallback");
       paint();
       syncProps();
+      loadIdle();
       canvas.dataset.opponent = id;
       canvas.dataset.rendered = "true";
     };
@@ -94,23 +109,14 @@ export function createMotion() {
       if (sheet === image) root.classList.add("fallback");
     };
     sheet = image;
-    const path =
-      id === "echo"
-        ? "./assets/hub.webp?v=chamber1"
-        : "./assets/opponents/" + id + ".webp";
-    const idlePath =
-      id === "echo"
-        ? "./assets/idle.webp?v=chamber1"
-        : "./assets/opponents/" + id + "-idle.webp";
-    image.src = new URL(path, import.meta.url).href;
-    sprites.src = new URL(idlePath, import.meta.url).href;
+    image.src = frameAsset(id, "");
   }
-  loadOpponent("echo");
   return {
     react,
     dispose() {
       clearInterval(loop);
       observer.disconnect();
+      document.removeEventListener("visibilitychange", schedule);
       chosen = null;
       sheet = idle = null;
     },
@@ -126,12 +132,19 @@ export function createMotion() {
       const x = rect.left + rect.width / 2;
       // Normalized projections of the console and grid lights in hub.webp.
       return [
-        { x, y: top + height * 0.548 },
-        { x, y: top + height * (near ? 0.895 : 0.463) },
+        { x, y: top + height * 0.563 },
+        { x, y: top + height * (near ? 0.887 : 0.472) },
       ];
     },
     update(o, g) {
+      const changed =
+        reduced !== o["Reduced motion"] || slow !== o["Low performance"];
+      reduced = o["Reduced motion"];
+      slow = o["Low performance"];
+      if (changed || loop === undefined) schedule();
       loadOpponent(opponentId(g?.opponent));
+      if (reduced) paint();
+      else loadIdle();
       if (g?.opponent && !g.replay) {
         if (g.phase === "end" && previousPhase === "play")
           react(g.turn === "two" ? "win" : "lose");
@@ -157,12 +170,6 @@ export function createMotion() {
           img.style.top = (i < 2 ? 65 : 53) + "%";
           props.append(img);
         });
-      }
-      if (reduced !== o["Reduced motion"] || slow !== o["Low performance"]) {
-        reduced = o["Reduced motion"];
-        slow = o["Low performance"];
-        schedule();
-        if (reduced) paint();
       }
     },
     pickup(name) {

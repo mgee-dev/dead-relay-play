@@ -17,9 +17,11 @@ const basic = {
 
 // The fixed architecture uses one instance batch per finish, including the
 // louvers, conduit clamps and floor seams. Only the relay and grid lamps move.
-export function buildChamber(scene) {
-  const room = new T.Group();
+export function buildChamber(scene, surfaces) {
+  const room = new T.Group(),
+    fine = new T.Group();
   scene.add(room);
+  room.add(fine);
   const batches = new Map();
   const cube = new T.BoxGeometry();
   const matrix = new T.Matrix4();
@@ -31,6 +33,8 @@ export function buildChamber(scene) {
       roughness,
       metalness,
     });
+  for (const key of ["panel", "frame", "edge", "copper", "paint"])
+    surfaces.metal(materials[key]);
   for (const [key, color] of Object.entries(basic))
     materials[key] = new T.MeshBasicMaterial({ color });
 
@@ -58,6 +62,26 @@ export function buildChamber(scene) {
       plate("frame", 4.62 * side, 0.94 + i * 0.151, -8.2, 1.98, 0.085, 0.19);
       plate("edge", 4.62 * side, 0.982 + i * 0.151, -8.09, 1.98, 0.012, 0.08);
     }
+    // Each service bay has a removable louvre stack and a lower pump cabinet.
+    plate("void", 4.63 * side, 0.15, -8.27, 1.81, 0.56, 0.2);
+    plate("panel", 4.63 * side, 0.15, -8.12, 1.71, 0.47, 0.13);
+    for (const dx of [-0.46, 0.46]) {
+      plate("edge", 4.63 * side + dx, 0.23, -8.037, 0.23, 0.047, 0.055);
+      plate("copper", 4.63 * side + dx, 0.1, -8.038, 0.26, 0.075, 0.021);
+    }
+    plate("void", 5.12 * side, 3.46, -8.4, 2.37, 0.49, 0.49);
+    plate("frame", 5.12 * side, 3.44, -8.114, 2.19, 0.31, 0.12);
+    for (let i = 0; i < 5; i++) {
+      const clip = new T.Mesh(cube, materials.edge);
+      clip.position.set(side * (4.47 + i * 0.28), 3.45, -8.025);
+      clip.scale.set(0.068, 0.28, 0.082);
+      fine.add(clip);
+    }
+    for (const z of [-7.75, -5.75, -3.75, -1.75, 0.25, 2.25, 4.25]) {
+      plate("edge", 4.34 * side, -1.049, z, 0.46, 0.019, 0.036);
+      plate("paint", 4.2 * side, -1.046, z + 0.34, 0.13, 0.018, 0.46);
+    }
+
     // Service ribs form a series of frames that recede behind the table.
     for (const z of [-7.9, -4.5, -1.1, 2.5, 5.9]) {
       plate("frame", 5.64 * side, 1.5, z, 0.53, 5.9, 0.62);
@@ -97,6 +121,12 @@ export function buildChamber(scene) {
     }
     for (const z of [-6.4, -4, -1.4, 1, 3.5])
       plate("panel", 5.07 * side, 0.27, z, 0.27, 0.75, 0.14);
+  }
+
+  for (const y of [4.66, 4.94, 5.23]) {
+    plate("frame", 0, y, -8.037, 6.22, 0.12, 0.12);
+    for (const x of [-2.92, -1.25, 1.25, 2.92])
+      plate("edge", x, y, -7.94, 0.094, 0.18, 0.16);
   }
 
   // Octagonal pressure door and its locking ring are real geometry, set back
@@ -160,6 +190,7 @@ export function buildChamber(scene) {
     mesh.receiveShadow = !basic[key];
     room.add(mesh);
   }
+  return fine;
 }
 
 export function labelTexture(width, height, paint) {
@@ -236,6 +267,37 @@ export function deckTexture() {
         c.lineTo(248 + i * 21, y + 18);
         c.fill();
       }
+    }
+    // Access panels span the work surface. Faint abrasion follows their edges.
+    for (const [x, y, w, h] of [
+      [57, 149, 654, 146],
+      [57, 696, 654, 151],
+      [278, 309, 212, 385],
+    ]) {
+      c.fillStyle = "#bec8b109";
+      c.fillRect(x, y, w, h);
+      c.strokeStyle = "#1018199d";
+      c.lineWidth = 3;
+      c.strokeRect(x, y, w, h);
+      c.strokeStyle = "#aeb5a939";
+      c.lineWidth = 1;
+      c.strokeRect(x + 4, y + 4, w - 8, h - 8);
+      c.fillStyle = "#9b8f7158";
+      c.font = "13px monospace";
+      c.fillText("LIFT AT SEAM", x + 12, y + h - 13);
+      for (const ox of [11, w - 11])
+        for (const oy of [11, h - 11]) {
+          c.fillStyle = "#101618";
+          c.fillRect(x + ox - 3, y + oy - 3, 6, 6);
+          c.fillStyle = "#7e8882";
+          c.fillRect(x + ox - 2, y + oy - 2, 4, 1);
+        }
+    }
+    for (let i = 0; i < 270; i++) {
+      const x = 90 + random() * 580,
+        y = 135 + random() * 745;
+      c.fillStyle = i % 4 ? "#cad2bd16" : "#8c6c4c32";
+      c.fillRect(x, y, 0.75 + random() * 24, 0.6);
     }
     for (const x of [34, 734])
       for (let y = 50; y < 990; y += 108) {
