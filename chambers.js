@@ -203,10 +203,10 @@ export function createEnvironment(scene, id, surfaces) {
     );
   }
   return {
-    pose(t, quality, intro) {
+    pose(t, quality, intro, still = false) {
       decoration.visible =
         id === "dr07" ? quality === "Ultra" : quality !== "Low";
-      move?.(t, quality, intro);
+      move?.(still ? 0 : t, quality, still ? null : intro);
     },
     dispose() {
       root.traverse((node) => {
@@ -420,19 +420,33 @@ function orbital({ root, fine, box, part, label }) {
         fine,
       );
   }
-  const shutters = [];
-  for (const side of [-1, 1]) {
-    const panel = part("frame", side * 4.91, 2.78, -9.1, 1.18, 5.02, 0.17);
-    shutters.push(panel);
-  }
+  // Keep moving panels out of the batches of fixed architecture.
+  const shutterRig = new T.Group();
+  shutterRig.name = "orbital-shutters";
+  root.add(shutterRig);
+  const shutters = [-1, 1].map((side) => {
+    const panel = part(
+      "frame",
+      side * 5.13,
+      2.78,
+      -9.1,
+      1.18,
+      5.02,
+      0.17,
+      box,
+      shutterRig,
+    );
+    panel.visible = false;
+    return { side, panel };
+  });
   label("ORBITAL STATION", "OBSERVATION RELAY", 0, 4.36, -8.42);
   return (t, quality, intro) => {
     view.position.x = Math.sin(t * 0.000047) * 0.14;
-    for (const panel of shutters) {
+    for (const { side, panel } of shutters) {
       panel.visible =
         quality !== "Low" && !!intro?.opening && intro.chamber < 0.98;
       panel.position.x =
-        Math.sign(panel.position.x) * (3.55 + 1.58 * (intro?.chamber ?? 1));
+        side * (3.55 + 1.58 * (intro?.opening ? intro.chamber : 1));
     }
   };
 }

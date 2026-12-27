@@ -18,7 +18,7 @@ import {
   paintWinChart,
 } from "./history-view.js?v=env1";
 import { room, guestView, readView, validCode } from "./online.js?v=env1";
-import { createMotion } from "./motion.js?v=env1";
+import { createMotion } from "./motion.js?v=env1-shutters";
 import { mountReplay } from "./replay-view.js?v=env1";
 import { itemVisual } from "./item-visual.js?v=items2";
 import { receivedItem } from "./item-cues.js?v=items2";
@@ -148,7 +148,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=env1")
+  import("./scene.js?v=env1-shutters")
     .then((m) => {
       if (o["Compatibility mode"] || $("#scene").classList.contains("motion")) return;
       scene = m.create(o);
@@ -950,7 +950,8 @@ function updateEnvironmentPreview() {
     image.src =
       choice === "dr07"
         ? "./assets/hub.webp?v=graphics2"
-        : "./assets/environments/" + choice + "/preview.webp?v=env1";
+        : "./assets/environments/" + choice +
+          (choice === "orbital" ? "/preview.webp?v=env1-shutters" : "/preview.webp?v=env1");
   else image.removeAttribute("src");
   description.textContent =
     entry?.description ??

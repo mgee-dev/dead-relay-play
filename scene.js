@@ -1,4 +1,7 @@
-import { createEnvironment, chamberLighting } from "./chambers.js?v=env1";
+import {
+  createEnvironment,
+  chamberLighting,
+} from "./chambers.js?v=env1-shutters";
 import { environmentId, originalEnvironment } from "./environments.js?v=env1";
 import { createRoundScene } from "./round-scene.js?v=rounds1";
 import { tableSlot } from "./round-cues.js?v=rounds1";
@@ -593,7 +596,7 @@ export function create(options) {
     core.position.y = 0.78 + 0.045 * breath;
     robot.pose(t, still, low, round);
     rim.intensity = (low ? 16 : 25 + breath * 1.8) * (round?.chamber ?? 1);
-    environment.pose(still ? 0 : t, quality ?? "High", round);
+    environment.pose(t, quality ?? "High", round, still);
     pool.visible = quality !== "Low";
     if (!pulsePhase) {
       lamp.color.copy(idleCore).lerp(items.relayTint, items.relayStrength);

@@ -1,3 +1,4 @@
+import { createEnvironment } from "./chambers.js";
 import { environments, environmentId, selectEnvironment, rerollEnvironment } from "./environments.js";
 import { loadPresets as loadEnvironmentPresets, savePresets as saveEnvironmentPresets } from "./presets.js";
 import { roundCue, roundFrame, replayRound } from "./round-cues.js";
@@ -1889,4 +1890,70 @@ test("the relay and history keep the resolved environment and default omitted da
   assert.equal(environmentId(legacy.environment), "dr07");
   assert.ok(validHistory(legacy));
   assert.equal(validHistory({ ...r.history, environment: "unknown" }), false);
+});
+
+test("orbital shutters stay attached and restore their parked transforms when the intro ends or is cancelled", (t) => {
+  const context = Object.fromEntries(
+    "fillRect fillText save restore translate rotate beginPath ellipse stroke arc clip moveTo bezierCurveTo lineTo closePath fill"
+      .split(" ")
+      .map((method) => [method, () => {}]),
+  );
+  context.createLinearGradient = context.createRadialGradient = () => ({
+    addColorStop() {},
+  });
+  const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { createElement: () => ({ getContext: () => context }) },
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "document", original);
+    else delete globalThis.document;
+  });
+  const scene = new Group();
+  const orbital = createEnvironment(scene, "orbital", {
+    metal(material) { return material; },
+    release() {},
+  });
+  const rig = scene.getObjectByName("orbital-shutters");
+  assert.ok(rig);
+  assert.equal(rig.parent, scene.children[0]);
+  const shutters = [...rig.children];
+  assert.equal(shutters.length, 2);
+  const state = () =>
+    shutters.map((panel) => [panel.visible, panel.position.toArray()]);
+  const parked = [
+    [false, [-5.13, 2.78, -9.1]],
+    [false, [5.13, 2.78, -9.1]],
+  ];
+  const starting = { opening: true, chamber: 0.42 };
+  const opening = { opening: true, chamber: 0.82 };
+  assert.deepEqual(state(), parked);
+  orbital.pose(0, "High", starting);
+  assert.deepEqual(
+    state(),
+    [-1, 1].map((side) => [true, [side * (3.55 + 1.58 * 0.42), 2.78, -9.1]]),
+  );
+  orbital.pose(900, "Ultra", opening);
+  assert.deepEqual(
+    state(),
+    [-1, 1].map((side) => [true, [side * (3.55 + 1.58 * 0.82), 2.78, -9.1]]),
+  );
+  for (const panel of shutters) {
+    assert.equal(panel.parent, rig);
+    assert.ok(panel.isMesh && !panel.isInstancedMesh);
+  }
+  orbital.pose(2400, "High", { opening: true, chamber: 1 });
+  assert.deepEqual(state(), parked);
+  orbital.pose(30, "High", starting);
+  orbital.pose(50, "High", null);
+  assert.deepEqual(state(), parked);
+  orbital.pose(30, "High", starting, true);
+  assert.deepEqual(state(), parked);
+  orbital.pose(30, "Low", starting);
+  assert.ok(shutters.every((panel) => !panel.visible));
+  orbital.pose(30, "High", { opening: false, chamber: 1 });
+  assert.deepEqual(state(), parked);
+  orbital.dispose();
+  assert.equal(scene.children.length, 0);
 });

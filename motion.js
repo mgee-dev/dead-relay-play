@@ -90,7 +90,7 @@ export function createMotion() {
           "/" +
           id +
           suffix +
-          ".webp?v=env1",
+          (environment === "orbital" ? ".webp?v=env1-shutters" : ".webp?v=env1"),
         import.meta.url,
       ).href;
     const file =
