@@ -1398,7 +1398,7 @@ test("AI enumerates only actions accepted by the game, subject to its difficulty
                 action.name === choice.name && action.target === choice.target,
             ),
           );
-          assert.ok(evaluate(view).nodes <= difficulties[difficulty].nodes);
+          assert.ok(evaluate(view).nodes <= (difficulties[difficulty].planningNodes ?? difficulties[difficulty].nodes));
         }
     }
 });
@@ -1432,7 +1432,7 @@ test("personality tuning is independent of difficulty and affects decisions", ()
   const scores = Object.keys(opponents).map((opponent) => {
     Object.assign(m, { opponent, difficulty: "Medium" });
     const { scores, nodes } = evaluate(observe(m, m.players[0]));
-    assert.ok(nodes <= difficulties.Medium.nodes);
+    assert.ok(nodes <= difficulties.Medium.planningNodes);
     assert.ok(scores.every((row) => Number.isFinite(row.score)));
     return JSON.stringify(scores);
   });
@@ -2218,4 +2218,37 @@ test("campaign refills keep the original pool while all new models reset repeate
       assert.deepEqual(transforms(animated), original);
     }
   }
+});
+
+test("ordinary planning compares all covered scan outcomes independent of hand order", () => {
+  for (const difficulty of ["Medium", "Hard"]) {
+    const state = match(["Spectrum", "Discard", "Delay", "Amplifier"],
+      [true, false, true, false, true, false]);
+    state.players[1].hp = 3;
+    state.difficulty = difficulty;
+    const view = observe(state, state.players[0]);
+    const first = evaluate(view);
+    const reverse = evaluate({ ...view, hand: [...view.hand].reverse() });
+    assert.ok(first.nodes <= difficulties[difficulty].planningNodes);
+    assert.equal(first.nodes, reverse.nodes);
+    assert.ok(first.scores.some(({ action }) => action.name === "Spectrum"));
+    assert.ok(!first.scores.some(({ action }) => action.name === "Delay"));
+    for (const { action, score } of first.scores) {
+      const mirrored = reverse.scores.find((row) =>
+        row.action.name === action.name && row.action.target === action.target,
+      );
+      assert.ok(Math.abs(score - mirrored.score) < 1e-9);
+    }
+  }
+});
+
+test("campaign observations retain the original bounded planning policy", () => {
+  const state = match(["Spyglass", "Discard", "Amplifier", "Shield"],
+    [true, false, true, true, false]);
+  state.difficulty = "Hard";
+  state.campaign = { chapter: "reconnection", mission: "dead-carrier" };
+  const view = observe(state, state.players[0]);
+  assert.equal(view.campaign, true);
+  assert.ok(evaluate(view).nodes <= difficulties.Hard.nodes);
+  assert.equal(observe({ ...state, campaign: undefined }, state.players[0]).campaign, undefined);
 });

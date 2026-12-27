@@ -37,7 +37,9 @@ These are the exact percentages for a draw with all items eligible and equal inv
 
 Battery rolls independently at 1 in 20 while eligible. The rest are weighted draws from 95 base tickets. Multiply each eligible item's tickets by 1 if held, 2 if last dealt and currently absent, or 3 if neither. A normal item cannot appear twice in the same refill or exceed two copies in hand. Battery is ineligible while held, and neither recovery item is drawn for one-power presets. For example, with only Shield held and no recently dealt items, Shield gets 8 of 269 tickets. With Battery eligible that is about 2.83% per draw, down from 8%. The first proposal gave the new modules 24% combined base availability. Delay was used in 5% of its Classic deals and the richer pool shortened games, so the final proposal reduces the four modules to 18%.
 
-## Seeded comparison
+## Initial PR comparison
+
+[Follow-up AI review, independent validation and limitations](item-ai-review.md)
 
 Compared against main at `3e79f39` using seed `87041`. Each preset and release used 1,200 Hard mirror games and 1,200 difficulty-pair games, for 9,600 matches overall. The five personalities rotate, and each seed is played with swapped seats. The Full preset changes to variable composition and starts at eight power with four items. A comeback is a win after trailing by at least two power. Turn and round figures count routed pulses and opened rounds, including the final partial round.
 
@@ -75,7 +77,7 @@ In Classic, the AI used 41 of its 44 Delays in combination, most often with Disc
 
 There were zero rejected actions or unfinished games. A separate sweep of 1,400 campaign matches at 35 seeds per mission and policy reproduced the main-branch results exactly. The campaign pool, rules, AI choices with original hands and progression are preserved.
 
-Reproduce with `node item-balance.mjs 600 87041` on this branch. To run against the baseline, export main at `3e79f39` to a scratch folder, copy only this branch’s `ai/simulation.mjs` into the baseline’s `ai/` directory to collect the same counts, and pass the scratch folder as the third argument. The production engine and AI stay with their original release.
+Reproduce with `node item-balance.mjs 600 87041` on the initial PR revision `1532305`. To run against the baseline, export main at `3e79f39` to a scratch folder, copy only this branch’s `ai/simulation.mjs` into the baseline’s `ai/` directory to collect the same counts, and pass the scratch folder as the third argument. The production engine and AI stay with their original release.
 
 ## Screenshots
 

@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { resolve, join } from "node:path";
 
-const [samples = "160", seedText = "87041", target = "."] =
+const [samples = "160", seedText = "87041", target = ".", comparison] =
   process.argv.slice(2);
 const pairs = Number(samples),
   seed = Number(seedText);
@@ -10,6 +10,13 @@ if (!Number.isSafeInteger(pairs) || pairs < 1 || !Number.isSafeInteger(seed))
 const from = (file) => import(pathToFileURL(join(resolve(target), file)).href);
 const { simulateMatch, settingsFor } = await from("ai/simulation.mjs");
 const { historyItems } = await from("match-history.js");
+const reference = comparison
+  ? (
+      await import(
+        pathToFileURL(join(resolve(comparison), "ai/evaluate.js")).href
+      )
+    ).decide
+  : undefined;
 const robots = ["echo", "bastion", "cipher", "flux", "apex"];
 const modules = ["Equilibrium", "Generator", "Spectrum", "Delay"];
 const winnerNames = ["Hard over Easy", "Medium over Easy", "Hard over Medium"];
@@ -26,6 +33,8 @@ function run(preset, overrides) {
     games: 0,
     firstWins: 0,
     comebacks: 0,
+    trailingSeats: 0,
+    openingRoundComebacks: 0,
     turns: 0,
     rounds: 0,
     rejected: 0,
@@ -36,17 +45,22 @@ function run(preset, overrides) {
       winnerNames.map((label) => [label, { wins: 0, games: 0 }]),
     ),
     linked: {},
+    mixed: {},
+    personalities: {},
   };
 
+  const timings = { Easy: [], Medium: [], Hard: [] };
   for (let i = 0; i < pairs; i++) {
     const opponent = robots[i % robots.length];
     const options = [["Hard", "Hard"], tiers[i % tiers.length]];
+    if (reference) options.push(["Hard", "Hard"], ["Medium", "Medium"]);
     const gameSeed = (seed + Math.imul(i, 0x9e3779b1)) >>> 0;
     for (const [index, levels] of options.entries()) {
-      const bots = levels.map((difficulty) => ({
+      const bots = levels.map((difficulty, seat) => ({
         opponent,
         difficulty,
         engine: "2.0",
+        choose: index >= 2 && seat === 1 ? reference : undefined,
       }));
       for (const swap of [false, true]) {
         const result = simulateMatch(bots, settings, gameSeed, swap, {});
@@ -55,18 +69,40 @@ function run(preset, overrides) {
           output.unfinished++;
           continue;
         }
+        if (index < 2)
+          for (const [bot, times] of result.times.entries()) {
+            for (const ms of times) timings[levels[bot]].push(ms);
+          }
+        if (index >= 2) {
+          const row = (output.mixed[levels[0]] ??= { wins: 0, games: 0 });
+          row.games++;
+          row.wins += Number(result.winner === 0);
+          continue;
+        }
         if (index) {
           const tier = output.difficulty[winnerNames[i % tiers.length]];
           tier.games++;
           tier.wins += Number(result.winner === 0);
+          const byRobot = (output.personalities[opponent] ??= {});
+          const row = (byRobot[winnerNames[i % tiers.length]] ??= {
+            wins: 0,
+            games: 0,
+          });
+          row.games++;
+          row.wins += Number(result.winner === 0);
           continue;
         }
         const { events, winner } = result.history;
         output.games++;
         output.firstWins += Number(result.winner === result.first);
-        output.comebacks += Number(
-          events.some(({ power }) => power[1 - winner] - power[winner] >= 2),
-        );
+        const trailed = (seat, firstOnly = false) =>
+          events.some(
+            ({ power, round }) =>
+              (!firstOnly || round === 1) && power[1 - seat] - power[seat] >= 2,
+          );
+        output.comebacks += Number(trailed(winner));
+        output.openingRoundComebacks += Number(trailed(winner, true));
+        output.trailingSeats += Number(trailed(0)) + Number(trailed(1));
         output.turns += result.turns;
         output.rounds += result.rounds;
         for (const name of historyItems) {
@@ -98,6 +134,19 @@ function run(preset, overrides) {
       }
     }
   }
+  output.latencyMs = Object.fromEntries(
+    Object.entries(timings).map(([level, values]) => {
+      values.sort((a, b) => a - b);
+      return [
+        level,
+        {
+          mean: values.reduce((sum, value) => sum + value, 0) / values.length,
+          p95: values[Math.ceil(values.length * 0.95) - 1],
+          p99: values[Math.ceil(values.length * 0.99) - 1],
+        },
+      ];
+    }),
+  );
   return output;
 }
 

@@ -4,7 +4,7 @@ import {
   spectrumMask,
 } from "./intel.js?v=item-engine";
 import { allowsItem, canChain } from "./rules.js?v=item-engine";
-import { decide, observe } from "./ai/evaluate.js?v=item-engine";
+import { decide, observe } from "./ai/evaluate.js?v=item-review";
 import { captureAction, historyItems } from "./match-history.js?v=item-engine";
 function rand(n) {
   const bound = 2 ** 32 - (2 ** 32 % n);

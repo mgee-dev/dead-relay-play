@@ -1,10 +1,11 @@
+import { publicForecast, raceValue } from "./forecast.js?v=item-review";
 import { itemOutcomes, legalActions, routes } from "./actions.js?v=item-engine";
 import {
   afterPulse,
   pulseOutcomes,
   rawSurgeChance,
 } from "./probability.js?v=item-engine";
-import { difficultyConfig } from "./difficulty.js?v=ai2";
+import { difficultyConfig } from "./difficulty.js?v=item-review";
 import { personalityConfig } from "./personality.js?v=ai2";
 
 // The game owns this adapter. Planning receives only a copy of the available
@@ -16,6 +17,7 @@ export function observe(match, player) {
   if (!rival) return null;
   const futureSize = match.roundSize ?? Math.min(8, match.round + 4);
   return {
+    ...(match.campaign ? { campaign: true } : {}),
     total: match.pulses.length,
     surges: match.pulses.filter(Boolean).length,
     peek: player.peek,
@@ -59,14 +61,26 @@ const itemValue = {
   Spectrum: 0.16,
   Delay: 0.12,
 };
-function board(state, policy, personality) {
+function board(state, policy, personality, strategic = false) {
   if (!state.hp) return -24 - state.max;
   if (!state.rivalHp) return 24 + state.max;
   const low = (n) => (n === 1 ? -0.39 : n === 2 ? -0.13 : 0);
   const guard = 0.51 + personality.shield + (state.hp === 1 ? 0.26 : 0);
+  const count = state.hand.length + (state.unknown ?? 0);
   const stock =
-    state.hand.reduce((sum, name) => sum + itemValue[name], 0) +
+    state.hand.reduce(
+      (sum, name, index) =>
+        sum +
+        itemValue[name] *
+          (strategic && state.hand.indexOf(name) !== index ? 0.58 : 1),
+      0,
+    ) +
     (state.unknown ?? 0) * 0.31;
+  // Evaluate room for replenishment even when the current route does not end a round.
+  const room = (held) => Math.min(4 - held, state.refill);
+  const refill = strategic
+    ? (0.29 * (room(count) - room(state.rivalCount))) / (1 + state.total * 1.5)
+    : 0;
   return (
     state.hp -
     state.rivalHp +
@@ -74,7 +88,10 @@ function board(state, policy, personality) {
     low(state.rivalHp) +
     (state.shield ? guard : 0) -
     (state.rivalShield ? 0.56 : 0) +
-    policy.resources * (stock - state.rivalCount * 0.29)
+    (strategic
+      ? raceValue(state.hp, state.rivalHp, state.shield, state.rivalShield)
+      : 0) +
+    policy.resources * (stock - state.rivalCount * 0.29 + refill)
   );
 }
 
@@ -92,7 +109,16 @@ function nextRouteValue(state, retained, initiative) {
   return Math.max(retain, send);
 }
 
-function routeScore(state, target, policy, personality) {
+function routeScore(
+  state,
+  target,
+  policy,
+  personality,
+  strategic,
+  forecast,
+  opportunities,
+  confidence,
+) {
   let score = 0;
   const self = target === "self";
   for (const { surge: raw, weight } of pulseOutcomes(rawSurgeChance(state))) {
@@ -107,26 +133,27 @@ function routeScore(state, target, policy, personality) {
         else next.rivalHp = Math.max(0, next.rivalHp - state.mult);
       }
     }
-    let value = board(next, policy, personality);
+    let value = board(next, policy, personality, strategic);
     if (next.hp && next.rivalHp) {
       const retained = state.skip || (self && !surge);
       const initiative = 0.26 + personality.initiative;
-      value += retained ? initiative : -initiative;
-      if (policy.lookAhead) {
-        // The next grid chooses its best public route. No hidden modules or
-        // next-round order are inferred. Extra space lets a grid accept refills.
-        value +=
-          (retained ? 1 : -1) *
-          policy.lookAhead *
-          nextRouteValue(next, retained, initiative);
-        if (!next.total) {
-          const fit = (count) => Math.min(next.refill, 4 - count);
+      if (forecast && next.total) {
+        value += policy.lookAhead * confidence * forecast(next, retained);
+        if (opportunities) value += opportunities(next, retained);
+      } else {
+        value += retained ? initiative : -initiative;
+        if (policy.lookAhead)
           value +=
+            (retained ? 1 : -1) *
             policy.lookAhead *
-            0.36 *
-            (fit(next.hand.length + (next.unknown ?? 0)) -
-              fit(next.rivalCount));
-        }
+            nextRouteValue(next, retained, initiative);
+      }
+      if (!strategic && policy.lookAhead && !next.total) {
+        const fit = (count) => Math.min(next.refill, 4 - count);
+        value +=
+          policy.lookAhead *
+          0.36 *
+          (fit(next.hand.length + (next.unknown ?? 0)) - fit(next.rivalCount));
       }
       if (self && surge && !state.shield) value -= personality.selfRisk;
     }
@@ -140,15 +167,97 @@ function routeScore(state, target, policy, personality) {
 export function evaluate(view) {
   const policy = difficultyConfig(view?.difficulty);
   const personality = personalityConfig(view?.opponent);
-  const available = legalActions(view, policy);
+  // Story missions keep their established forecasts and difficulty. Easy also
+  // keeps its original one-module policy.
+  const strategic = !view?.campaign && policy.depth > 1;
+  const forecast =
+    strategic && policy.depth === 3
+      ? publicForecast(view.max, 0.26 + personality.initiative, 2)
+      : null;
+  function choices(state) {
+    const actions = legalActions(state, policy);
+    if (!strategic) return actions;
+    return actions.filter(({ name }) => {
+      if (state.peek != null || state.clues?.length) return true;
+      if (name === "Delay") return false;
+      if (name === "Equilibrium")
+        return state.total % 2 !== 0 || state.surges * 2 !== state.total;
+      return true;
+    });
+  }
+  const available = choices(view);
   if (!available.length) return { scores: [], nodes: 0 };
   const itemCount = available.length - routes.length;
-  const allowance = Math.floor(policy.nodes / Math.max(1, itemCount));
+  const allowance = Math.floor(
+    (strategic ? policy.planningNodes : policy.nodes) / Math.max(1, itemCount),
+  );
   let nodes = 0;
-  const routeValue = (s, target) => routeScore(s, target, policy, personality);
+  const basicRoute = (s, target) =>
+    routeScore(s, target, policy, personality, strategic);
+  const optionMemo = new Map();
+  function options(next, retained) {
+    // Passing control gives the rival an opportunity to use their inventory.
+    // Count is public. Treat it as uncertainty, never as particular items.
+    if (!retained) {
+      const risk = next.surges / next.total;
+      const scanValue = 0.32 * risk * (1 - risk);
+      const ampValue = next.shield ? 0 : risk * (next.hp === 2 ? 0.58 : 0.2);
+      return -(1 - 0.82 ** next.rivalCount) * (scanValue + ampValue);
+    }
+    if (!next.hand.length) return 0;
+    const key = JSON.stringify([
+      next.total,
+      next.surges,
+      next.hp,
+      next.rivalHp,
+      next.shield,
+      next.rivalShield,
+      next.hand,
+      next.rivalCount,
+      next.unknown,
+    ]);
+    if (optionMemo.has(key)) return optionMemo.get(key);
+    const upcoming = {
+      ...next,
+      used: [],
+      inverted: false,
+      mult: 1,
+      skip: false,
+    };
+    const best = (view) =>
+      view.hp
+        ? Math.max(basicRoute(view, "self"), basicRoute(view, "rival"))
+        : board(view, policy, personality, strategic);
+    const ordinary = best(upcoming);
+    let bestUse = ordinary;
+    for (const { name } of choices(upcoming).slice(routes.length)) {
+      const value = itemOutcomes(upcoming, name).reduce(
+        (sum, { next, weight }) => sum + weight * best(next),
+        (personality.item[name] ?? 0) - 0.055,
+      );
+      bestUse = Math.max(bestUse, value);
+    }
+    const gain = 0.4 * (bestUse - ordinary);
+    optionMemo.set(key, gain);
+    return gain;
+  }
+  // Discount public-only routes when the opponent can intervene with modules.
+  // Keep this constant across the root so spending a card cannot change it.
+  const confidence = 1 / (1 + (view?.rivalCount ?? 0) * 0.09);
+  const routeValue = (s, target) =>
+    routeScore(
+      s,
+      target,
+      policy,
+      personality,
+      strategic,
+      forecast,
+      forecast ? options : null,
+      confidence,
+    );
   const bestRoute = (s) =>
     !s.hp || !s.rivalHp
-      ? board(s, policy, personality)
+      ? board(s, policy, personality, strategic)
       : Math.max(routeValue(s, "self"), routeValue(s, "rival"));
   function itemValueFor(state, name, remaining, budget) {
     let score = 0;
@@ -172,12 +281,48 @@ export function evaluate(view) {
     }
     return score + (personality.item[name] ?? 0) - 0.055;
   }
+  // Check that a complete follow-up layer fits before deepening any branch.
+  // Each candidate gets the same allowance across all possible observations.
+  function plan(state, name, depth, budget) {
+    const outcomes = itemOutcomes(state, name);
+    nodes += outcomes.length;
+    const branches = outcomes.map(({ next, weight }) => ({
+      next,
+      weight,
+      value: bestRoute(next),
+      choices: depth > 1 ? choices(next).slice(routes.length) : [],
+    }));
+    const followUps = branches.reduce(
+      (sum, branch) => sum + branch.choices.length,
+      0,
+    );
+    // Every supported module has at most four distinct outcomes.
+    const estimate = 4 * followUps;
+    const spare = budget - outcomes.length;
+    if (estimate && estimate <= spare) {
+      const allowance = Math.floor(spare / followUps);
+      for (const branch of branches) {
+        for (const { name } of branch.choices)
+          branch.value = Math.max(
+            branch.value,
+            plan(branch.next, name, depth - 1, allowance),
+          );
+      }
+    }
+    return (
+      branches.reduce((sum, branch) => sum + branch.weight * branch.value, 0) +
+      (personality.item[name] ?? 0) -
+      0.055
+    );
+  }
   const scores = available.map((action) => ({
     action,
     score:
       action.name === "Route"
         ? routeValue(view, action.target)
-        : itemValueFor(view, action.name, policy.depth, { left: allowance }),
+        : strategic
+          ? plan(view, action.name, policy.depth, allowance)
+          : itemValueFor(view, action.name, policy.depth, { left: allowance }),
   }));
   return { scores, nodes };
 }

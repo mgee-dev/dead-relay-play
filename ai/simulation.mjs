@@ -119,7 +119,7 @@ export function simulateMatch(
     const index = Number(match.turn === "two");
     const variant = seat[index];
     const [actor, rival] = [match.players[index], match.players[1 - index]];
-    const { difficulty, opponent, engine } = competitors[variant];
+    const { difficulty, opponent, engine, choose = decide } = competitors[variant];
     Object.assign(match, { difficulty, opponent });
     const began = performance.now();
     let action;
@@ -155,7 +155,7 @@ export function simulateMatch(
       action =
         scenario?.select && index === 0
           ? scenario.select(view, decisionRandom[variant], match.history.events)
-          : decide(view, decisionRandom[variant]);
+          : choose(view, decisionRandom[variant]);
     }
     times[variant].push(performance.now() - began);
     if (
