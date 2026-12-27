@@ -1,3 +1,4 @@
+import { opponentId, validOpponent } from "./opponents.js?v=robots1";
 // Detailed history is separate from the lifetime totals and never records hands or scan results.
 export const historyKey = "dead-relay.matches.v1";
 export const historyLimit = 50;
@@ -47,6 +48,7 @@ export function beginHistory(r, now = Date.now()) {
     mode,
     perspective: mode === "shared" ? null : 0,
     difficulty: mode === "solo" ? r.difficulty : null,
+    ...(mode === "solo" ? { opponent: opponentId(r.opponent) } : {}),
     players: r.players.map((p) => p.name),
     startedAt: now,
     endedAt: null,
@@ -120,6 +122,11 @@ export function captureAction(r, actor, action, target, apply, now = Date.now) {
 
 // Decode both persisted and online records before any display or statistics use.
 export function validHistory(record) {
+  if (
+    record?.opponent !== undefined &&
+    (record.mode !== "solo" || !validOpponent(record.opponent))
+  )
+    return false;
   if (
     !record ||
     !validId(record.id) ||
@@ -356,13 +363,21 @@ export function detailedStats(records) {
 
 export function filterHistory(
   records,
-  { mode = "", difficulty = "", result = "", date = "newest" } = {},
+  {
+    mode = "",
+    difficulty = "",
+    opponent = "",
+    result = "",
+    date = "newest",
+  } = {},
 ) {
   return records
     .filter(
       (r) =>
         (!mode || r.mode === mode) &&
         (!difficulty || r.difficulty === difficulty) &&
+        (!opponent ||
+          (r.mode === "solo" && opponentId(r.opponent) === opponent)) &&
         (!result || outcome(r) === result),
     )
     .sort((a, b) =>

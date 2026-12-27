@@ -1,9 +1,10 @@
+import { opponents, selectOpponent } from "./opponents.js?v=robots1";
 import {
   beginHistory,
   historyStore,
   historyPackets,
   historyReceiver,
-} from "./match-history.js?v=matches1";
+} from "./match-history.js?v=robots1";
 import {
   historyList,
   historyNotice,
@@ -11,14 +12,14 @@ import {
   bindMatchLog,
   detailedMarkup,
   paintWinChart,
-} from "./history-view.js?v=replay1";
-import { room, guestView, readView, validCode } from "./online.js?v=matches1";
-import { createMotion } from "./motion.js?v=chamber1";
-import { mountReplay } from "./replay-view.js?v=replay1";
+} from "./history-view.js?v=robots1";
+import { room, guestView, readView, validCode } from "./online.js?v=robots1";
+import { createMotion } from "./motion.js?v=robots1";
+import { mountReplay } from "./replay-view.js?v=robots1";
 import { itemVisual } from "./item-visual.js?v=replay1";
 import { grab } from "./grab.js";
-import { start, act, bot } from "./game.js?v=matches1";
-import { help, turnPanel } from "./turn.js?v=matches1";
+import { start, act, bot } from "./game.js?v=robots1";
+import { help, turnPanel } from "./turn.js?v=robots1";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, sound, pulseSound } from "./audio.js?v=replay1";
 import {
@@ -27,14 +28,14 @@ import {
   saveLifetime,
   recordLifetime,
   lifetimeReport,
-} from "./lifetime.js?v=matches1";
+} from "./lifetime.js?v=robots1";
 import {
   maxPresets,
   presetFields,
   validPresetName,
   loadPresets,
   savePresets,
-} from "./presets.js?v=2";
+} from "./presets.js?v=robots1";
 
 let statsStorage;
 try {
@@ -45,7 +46,13 @@ try {
 let lifetime = loadLifetime(statsStorage);
 const histories = historyStore(statsStorage);
 let lastSavedMatch;
-const historyFilters = { mode: "", difficulty: "", result: "", date: "newest" };
+const historyFilters = {
+  mode: "",
+  difficulty: "",
+  opponent: "",
+  result: "",
+  date: "newest",
+};
 let statsSaved = !!statsStorage;
 
 function recordCompletion(r) {
@@ -133,7 +140,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=replay1")
+  import("./scene.js?v=robots1")
     .then((m) => {
       scene = m.create();
       apply();
@@ -183,6 +190,8 @@ async function showItem(item) {
   $("output").textContent = "";
   const { name, actor, change } = item;
   scene?.itemLight?.(name);
+  if (match.opponent)
+    scene?.react?.(change > 0 ? "recover" : change < 0 ? "hit" : "item");
 
   const playerItem = game.turn === game.you && !o["Reduced motion"];
 
@@ -239,6 +248,8 @@ async function resolveTurn() {
     launch: () => pulseSound(o, hit, "launch"),
     impact() {
       pulseSound(o, hit, "impact");
+      if (match.opponent && hit.surge)
+        scene?.react?.(hit.loss ? "hit" : "shield");
       const seat = main.querySelector('[data-grid="' + hit.grid + '"]');
       const power = seat?.querySelector(".grid-power");
       if (power) power.textContent = powerLabel(target, match.max);
@@ -477,7 +488,7 @@ function menu() {
     '<h1 id="game-title" aria-label="Dead Relay">Dead<span>Relay</span></h1>' +
     '<nav class="mode-list" aria-label="Game modes">' +
     [
-      ["solo", "Singleplayer", "Play against Echo"],
+      ["solo", "Singleplayer", "Choose a robotic opponent"],
       ["shared", "Pass &amp; Play", "Two players on one device"],
       ["online", "Online 1v1", "Host or join a relay room"],
     ]
@@ -573,6 +584,24 @@ function lifetimePage() {
     '<h3>Difficulty and game mode</h3><div class="stats-table-wrap"><table><thead><tr><th scope="col">Mode</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Losses</th><th scope="col">Win rate</th></tr></thead><tbody>' +
     modeRows +
     "</tbody></table></div><p>Pass &amp; Play contributes to matches played. Win rates cover singleplayer and online play.</p>" +
+    '<h3>Singleplayer opponents</h3><div class="stats-table-wrap"><table><thead><tr><th scope="col">Opponent</th><th scope="col">Played</th><th scope="col">Wins</th><th scope="col">Losses</th><th scope="col">Win rate</th></tr></thead><tbody>' +
+    Object.entries(report.opponents)
+      .map(
+        ([id, row]) =>
+          '<tr><th scope="row">' +
+          opponents[id].name +
+          "</th><td>" +
+          row.played +
+          "</td><td>" +
+          row.wins +
+          "</td><td>" +
+          row.losses +
+          "</td><td>" +
+          percent(row.wins, row.played) +
+          "</td></tr>",
+      )
+      .join("") +
+    "</tbody></table></div><p>Solo matches played before the roster count toward Echo, the original opponent.</p>" +
     '<h3>Item usage · both players</h3><div class="stats-table-wrap"><table><thead><tr><th scope="col">Item</th><th scope="col">Dealt</th><th scope="col">Used</th><th scope="col">Use rate</th></tr></thead><tbody>' +
     itemRows +
     "</tbody></table></div><p>Totals cover completed matches. Stolen items do not count as new deals.</p>" +
@@ -817,6 +846,35 @@ function matchOptions(shared) {
     '<p id="preset-status" role="status">Saved presets stay in this browser.</p></details></div>'
   );
 }
+function opponentOptions() {
+  return (
+    '<fieldset class="opponent-field"><legend>Robotic opponent</legend><div class="opponent-picker">' +
+    '<div class="opponent-portrait"><img id="opponent-preview" alt="" width="260" height="166"><span id="opponent-random" hidden>?</span></div>' +
+    '<div><label>Choose opponent<select id="opponent">' +
+    Object.entries(opponents)
+      .map(([id, p]) => '<option value="' + id + '">' + p.name + "</option>")
+      .join("") +
+    '<option value="random">Random Opponent</option></select></label><strong id="opponent-title"></strong>' +
+    '<p id="opponent-description"></p><small id="opponent-difficulty"></small></div></div></fieldset>'
+  );
+}
+function updateOpponentPreview() {
+  const picker = $("#opponent");
+  if (!picker) return;
+  const profile = opponents[picker.value],
+    preview = $("#opponent-preview");
+  preview.hidden = !profile;
+  $("#opponent-random").hidden = !!profile;
+  if (profile) {
+    preview.src = "./assets/opponents/" + picker.value + "-portrait.webp";
+    preview.alt = profile.name + " in the relay chamber";
+  } else preview.removeAttribute("src");
+  $("#opponent-title").textContent = profile?.title ?? "Any of five robots";
+  $("#opponent-description").textContent =
+    profile?.description ?? "The opponent is selected when the match starts.";
+  $("#opponent-difficulty").textContent =
+    "Difficulty · " + getSetting("difficulty");
+}
 function entry(op) {
   const hosting = op === "relay";
   const shared = op === "shared" || hosting;
@@ -845,7 +903,8 @@ function entry(op) {
         "</div>" +
         (shared
           ? ""
-          : optionRail(
+          : opponentOptions() +
+            optionRail(
               "difficulty",
               "AI difficulty",
               difficultyChoices,
@@ -889,6 +948,8 @@ function entry(op) {
       for (const id of presetFields) setSetting(id, saved.settings[id]);
       if ($("#difficulty-options") && saved.settings.difficulty)
         setSetting("difficulty", saved.settings.difficulty);
+      if ($("#opponent"))
+        $("#opponent").value = saved.settings.opponent ?? "echo";
       nameField.value = saved.name;
     } else if (values) {
       presetFields
@@ -900,6 +961,7 @@ function entry(op) {
       nameField.value = "";
     }
     $("#preset-delete").disabled = !saved;
+    updateOpponentPreview();
   }
   refreshPresets("Classic");
   loadPreset();
@@ -911,7 +973,14 @@ function entry(op) {
     if (e.target.id === "preset") loadPreset();
     else if (presetFields.includes(e.target.id || e.target.name)) markCustom();
   };
-  if ($("#difficulty-options")) $("#difficulty-options").onchange = markCustom;
+  if ($("#difficulty-options")) {
+    const changeOpponent = () => {
+      markCustom();
+      updateOpponentPreview();
+    };
+    $("#difficulty-options").onchange = changeOpponent;
+    $("#opponent").onchange = changeOpponent;
+  }
   $("#preset-save").onclick = () => {
     const name = nameField.value.trim();
     if (!validPresetName(name)) {
@@ -942,6 +1011,9 @@ function entry(op) {
       settings.difficulty = getSetting("difficulty");
     else if (existing >= 0 && latest[existing].settings.difficulty)
       settings.difficulty = latest[existing].settings.difficulty;
+    if ($("#opponent")) settings.opponent = $("#opponent").value;
+    else if (existing >= 0 && latest[existing].settings.opponent)
+      settings.opponent = latest[existing].settings.opponent;
     const preset = { name, settings };
     if (existing >= 0) latest[existing] = preset;
     else latest.push(preset);
@@ -971,14 +1043,18 @@ function entry(op) {
   };
   $("form").onsubmit = (e) => {
     e.preventDefault();
-    const a = hosting ? "Host" : $("#first").value.trim(),
-      b = hosting
-        ? "Guest"
-        : shared
-          ? $("#second").value.trim()
-          : a.toLowerCase() === "echo"
+    const a = hosting ? "Host" : $("#first").value.trim();
+    const opponent = shared ? null : selectOpponent($("#opponent").value);
+    const robotName = opponent ? opponents[opponent].name : "";
+    const b = hosting
+      ? "Guest"
+      : shared
+        ? $("#second").value.trim()
+        : a.toLowerCase() === robotName.toLowerCase()
+          ? opponent === "echo"
             ? "Static"
-            : "Echo";
+            : robotName + " Unit"
+          : robotName;
     if (
       ![a, b].every((n) => /^[-a-zA-Z0-9_ ]{1,16}$/.test(n)) ||
       a.toLowerCase() === b.toLowerCase()
@@ -988,6 +1064,7 @@ function entry(op) {
       return;
     }
     match = {
+      ...(opponent ? { opponent } : {}),
       difficulty: shared ? null : getSetting("difficulty"),
       max: Number($("#health").value),
       startItems: Number($("#initial").value),

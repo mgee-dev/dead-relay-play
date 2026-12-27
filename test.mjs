@@ -1,3 +1,11 @@
+import { cleanPreset } from "./presets.js";
+import {
+  opponents,
+  opponentId,
+  selectOpponent,
+  preferredItems,
+  routePreference,
+} from "./opponents.js";
 import { buildReplay, replayController, replaySeats } from "./replay.js";
 import {
   analyzeHistory,
@@ -1047,4 +1055,195 @@ test("replay completes and restarts from existing history without updating any r
   assert.equal(storage.getItem(historyKey), before);
   assert.equal(storage.getItem("dead-relay.lifetime.v1"), "earlier statistics");
   p.dispose();
+});
+
+test("opponent selection, personalities and presets preserve defaults and legal choices", () => {
+  assert.equal(opponentId(undefined), "echo");
+  assert.equal(
+    selectOpponent("random", (n) => n - 1),
+    "apex",
+  );
+  assert.equal(selectOpponent("unrecognised"), "echo");
+  const settings = {
+    health: "6",
+    initial: "2",
+    refill: "auto",
+    size: "auto",
+    limit: "3",
+    starter: "one",
+    distribution: "balanced",
+  };
+  assert.deepEqual(cleanPreset({ name: "Earlier", settings }), {
+    name: "Earlier",
+    settings,
+  });
+  assert.equal(
+    cleanPreset({
+      name: "Random selection",
+      settings: { ...settings, opponent: "random" },
+    }).settings.opponent,
+    "random",
+  );
+  assert.equal(
+    cleanPreset({
+      name: "Cipher trials",
+      settings: { ...settings, opponent: "cipher" },
+    }).settings.opponent,
+    "cipher",
+  );
+  const state = {
+    risk: 0.5,
+    uncertain: true,
+    known: false,
+    shield: false,
+    missing: 1,
+    used: 0,
+    rivalShield: false,
+    mult: 1,
+    power: 3,
+    difficulty: "Medium",
+  };
+  assert.deepEqual(preferredItems("echo", state), []);
+  assert.deepEqual(preferredItems("bastion", state), ["Shield", "Repair Pack"]);
+  assert.deepEqual(preferredItems("flux", state), ["Inverter"]);
+  assert.deepEqual(preferredItems("cipher", state), ["Spyglass", "Discard"]);
+  assert.deepEqual(preferredItems("cipher", { ...state, risk: 0.65 }), [
+    "Discard",
+    "Spyglass",
+  ]);
+  assert.deepEqual(preferredItems("apex", { ...state, risk: 1 }), [
+    "Amplifier",
+    "Jammer",
+  ]);
+  assert.equal(
+    routePreference("bastion", state, () => 0),
+    true,
+  );
+  assert.equal(
+    routePreference("flux", state, () => 0),
+    false,
+  );
+  assert.equal(
+    routePreference("flux", { ...state, uncertain: false, risk: 1 }, () => 0),
+    null,
+  );
+});
+
+test("each opponent plays all three difficulties using the ordinary action engine", () => {
+  for (const id of Object.keys(opponents))
+    for (const difficulty of ["Easy", "Medium", "Hard"]) {
+      for (let run = 0; run < 5; run++) {
+        const r = match();
+        Object.assign(r, {
+          max: 3,
+          difficulty,
+          opponent: id,
+          firstTurn: "one",
+        });
+        start(r);
+        beginHistory(r);
+        for (let i = 0; i < 600 && r.phase === "play"; i++) {
+          const p = r.players.find((x) => x.id === r.turn);
+          bot(r, p);
+        }
+        assert.equal(r.phase, "end", id + " " + difficulty);
+        assert.ok(
+          validHistory(r.history),
+          id + " " + difficulty + " generated invalid actions",
+        );
+        assert.equal(r.history.opponent, id);
+        const usage = new Map();
+        for (const e of r.history.events.filter((e) => e.kind === "item")) {
+          const names = usage.get(e.turn) ?? new Set();
+          assert.equal(names.has(e.item), false);
+          names.add(e.item);
+          usage.set(e.turn, names);
+          assert.ok(
+            names.size <= (difficulty === "Easy" ? 1 : 3),
+            id + " exceeded the difficulty or item limit",
+          );
+        }
+      }
+    }
+});
+
+test("personalities use public composition and their own scan, never hidden pulse order", () => {
+  for (const id of Object.keys(opponents))
+    for (const difficulty of ["Easy", "Medium", "Hard"]) {
+      function opening(pulses) {
+        const r = match();
+        Object.assign(r, {
+          max: 4,
+          difficulty,
+          opponent: id,
+          firstTurn: "one",
+        });
+        start(r);
+        r.pulses = pulses;
+        r.players[0].hand = ["Inverter", "Shield", "Spyglass", "Amplifier"];
+        r.players[1].hand = ["Repair Pack"];
+        r.players[1].peek = !pulses.at(-1);
+        bot(r, r.players[0], () => 0);
+        return [r.item?.name, r.effect?.grid];
+      }
+      assert.deepEqual(
+        opening([true, false, true, false]),
+        opening([false, true, false, true]),
+        id + " " + difficulty,
+      );
+    }
+});
+
+test("lifetime opponent rows migrate pre-roster solo totals and stay in sync without duplicates", () => {
+  const backing = historyStorage();
+  backing.setItem(
+    "dead-relay.lifetime.v1",
+    JSON.stringify({
+      version: 1,
+      modes: {
+        Easy: { played: 3, wins: 2 },
+        Hard: { played: 2, wins: 0 },
+        Online: { played: 6, wins: 1 },
+      },
+      items: {},
+      seen: [],
+    }),
+  );
+  const migrated = loadLifetime(backing);
+  assert.deepEqual(migrated.opponents.echo, { played: 5, wins: 2, losses: 3 });
+  assert.equal(migrated.opponents.cipher.played, 0);
+  const r = match();
+  Object.assign(r, { max: 1, difficulty: "Hard", opponent: "cipher" });
+  start(r);
+  r.pulses = [false, true];
+  assert.ok(play(r, "Route", "two"));
+  const added = recordLifetime(migrated, r, "one");
+  assert.deepEqual(added.opponents.cipher, { played: 1, wins: 1, losses: 0 });
+  assert.deepEqual(added.opponents.echo, migrated.opponents.echo);
+  assert.equal(added.modes.Hard.wins, 1);
+  assert.equal(recordLifetime(added, r, "one"), added);
+  assert.ok(saveLifetime(backing, added));
+  assert.deepEqual(loadLifetime(backing).opponents, added.opponents);
+});
+
+test("opponent history filters include legacy Echo and replay keeps the resolved identity", () => {
+  const older = completed();
+  delete older.opponent;
+  const apex = { ...completed({ id: 2 }), opponent: "apex" };
+  const online = completed({ mode: "online", id: 3 });
+  assert.ok(validHistory(older));
+  assert.ok(validHistory(apex));
+  assert.equal(validHistory({ ...apex, opponent: "unknown" }), false);
+  assert.equal(validHistory({ ...online, opponent: "apex" }), false);
+  assert.deepEqual(filterHistory([older, apex, online], { opponent: "echo" }), [
+    older,
+  ]);
+  assert.deepEqual(filterHistory([older, apex, online], { opponent: "apex" }), [
+    apex,
+  ]);
+  assert.equal(opponentId(apex.opponent), "apex");
+  assert.deepEqual(
+    buildReplay(apex).frames.at(-1).power,
+    apex.events.at(-1).power,
+  );
 });

@@ -1,4 +1,5 @@
-import { captureAction, historyItems } from "./match-history.js?v=matches1";
+import { preferredItems, routePreference } from "./opponents.js?v=robots1";
+import { captureAction, historyItems } from "./match-history.js?v=robots1";
 function rand(n) {
   const bound = 2 ** 32 - (2 ** 32 % n);
   const v = new Uint32Array(1);
@@ -349,9 +350,17 @@ function bot(r, p, random = rand) {
       ? (r.inverted ? total - danger : danger) / total
       : Number(p.peek);
   const uncertain = risk > 0 && risk < 1;
+  const personality = r.opponent;
+  const context = {
+    risk, uncertain, known:p.peek!=null, shield:p.shield, missing:r.max-p.hp,
+    power:p.hp, used:r.used.length, rivalShield:foe.shield, mult:r.mult, difficulty:r.difficulty,
+  };
+  const pick=()=>preferredItems(personality,context).some(use);
   const route = (send) => act(r, p, "Route", send ? foe.id : p.id);
+  const routeWithPreference = send => route(routePreference(personality,context,random) ?? send);
   if (r.difficulty === "Easy") {
     if (!r.used.length && random(2) === 0) {
+      if(pick())return;
       for (const item of [
         "Repair Pack",
         "Shield",
@@ -362,12 +371,13 @@ function bot(r, p, random = rand) {
         if (use(item)) return;
     }
     const guess = uncertain && random(3) === 0;
-    return route(guess ? random(2) === 1 : risk >= 0.5);
+    return routeWithPreference(guess ? random(2) === 1 : risk >= 0.5);
   }
   if (r.difficulty === "Hard") {
+    if (risk===1 && !foe.shield && foe.hp<=r.mult)return route(true);
+    if(r.used.length<2 && pick())return;
     if (uncertain && (use("Spyglass") || use("Discard"))) return;
     if (risk === 1 && !foe.shield) {
-      if (foe.hp <= r.mult) return route(true);
       if (foe.hp === 2 && use("Amplifier")) return;
     }
     if (
@@ -389,11 +399,11 @@ function bot(r, p, random = rand) {
       if (use("Jammer")) return;
       if (!foe.shield && use("Amplifier")) return;
       if (!r.skip && use("Shield")) return;
-      return route(true);
+      return routeWithPreference(true);
     }
     if (use("Shield")) return;
     if (use("Inverter")) return;
-    return route(!p.shield && p.hp === 1);
+    return routeWithPreference(!p.shield && p.hp === 1);
   }
   if (
     r.used.length &&
@@ -402,6 +412,7 @@ function bot(r, p, random = rand) {
     act(r, p, "Amplifier", foes[0].id)
   )
     return;
+  if(!r.used.length && pick())return;
   if (!r.used.length)
     for (const a of [
       "Repair Pack",
@@ -414,6 +425,6 @@ function bot(r, p, random = rand) {
       ...(risk < 0.5 ? ["Inverter"] : []),
     ])
       if (act(r, p, a, foes[0].id)) return;
-  route(risk >= 0.5);
+  routeWithPreference(risk >= 0.5);
 }
 export { start, act, bot, tools, note, drawItem };

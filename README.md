@@ -27,3 +27,11 @@ The host sends the completed record to the guest over the existing encrypted rel
 ## Watch a replay
 
 Choose **Watch Replay** from the result, Match History or a completed Match Log. The replay reconstructs the recorded grid state and effects locally. Use the timeline to seek to a recorded event, and switch perspectives to swap the near and far grids. Pause cancels an effect in progress at the last committed event. Earlier aggregate-only results have no replay. Replay pacing follows the speed setting because original action timing and private hands or scans were never recorded.
+
+## Robotic opponents
+
+Singleplayer offers Echo, Bastion, Flux, Cipher and Apex at every difficulty. Their tactics only use public pulse counts, visible grid state and their own legal scans. Echo remains the default. Random Opponent chooses a robot when a match starts, and Rematch keeps that opponent.
+
+Saved presets can include a robot or Random Opponent. Older presets and singleplayer records use Echo. Earlier solo lifetime totals belong to Echo, the original model and AI. New matches record the resolved robot for history filters and replays.
+
+Three.js constructs the active robot in the existing chamber and disposes of the previous model on a switch. The other renderer loads the selected robot's WebP chamber image and cropped idle sheet. Reduced motion holds a still pose. The preview portraits and compatibility frames were rendered from the procedural models.

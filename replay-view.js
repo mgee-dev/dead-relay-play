@@ -1,10 +1,11 @@
+import { opponentId } from "./opponents.js?v=robots1";
 import {
   buildReplay,
   replayController,
   replaySeats,
   replaySpeeds,
 } from "./replay.js?v=replay1";
-import { eventText } from "./history-view.js?v=replay1";
+import { eventText } from "./history-view.js?v=robots1";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, pulseSound, sound } from "./audio.js?v=replay1";
 import { itemVisual } from "./item-visual.js?v=replay1";
@@ -100,6 +101,9 @@ export function mountReplay(
     return {
       phase: frameForScene.winner === null ? "play" : "end",
       hand: [],
+      opponent:
+        record.mode === "solo" ? opponentId(record.opponent) : undefined,
+      replay: true,
       inverted: frameForScene.inverted,
       mult: frameForScene.mult,
       players: frameForScene.power.map((hp) => ({ hp })),
@@ -233,12 +237,18 @@ export function mountReplay(
             launch: () => pulseSound(opts, hit, "launch", { signal, speed }),
             impact: () => {
               pulseSound(opts, hit, "impact", { signal, speed });
+              if (record.mode === "solo" && e.surge)
+                scene()?.react?.(e.blocked ? "shield" : "hit");
               arrive();
             },
           },
         );
       } else if (e.kind === "item") {
         scene()?.itemLight?.(e.item);
+        if (record.mode === "solo")
+          scene()?.react?.(
+            e.change > 0 ? "recover" : e.change < 0 ? "hit" : "item",
+          );
         sound(opts, true, { signal, speed });
         const { image, label } = itemVisual(
           {
@@ -268,6 +278,10 @@ export function mountReplay(
         arrive();
         await wait(length * 0.45, signal);
       } else {
+        if (record.mode === "solo" && e.kind === "round")
+          scene()?.react?.("round");
+        if (record.mode === "solo" && e.kind === "end")
+          scene()?.react?.(record.winner === 1 ? "win" : "lose");
         arrive();
         await wait((e.kind === "turn" ? 170 : 500) / speed, signal);
       }

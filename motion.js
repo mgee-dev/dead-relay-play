@@ -1,28 +1,55 @@
+import { opponents, opponentId } from "./opponents.js?v=robots1";
 export function createMotion() {
   const root = document.querySelector("#scene");
   const canvas = document.createElement("canvas"),
     ctx = canvas.getContext("2d");
-  const sheet = new Image(),
-    idle = new Image();
-  idle.src = new URL("./assets/idle.webp?v=chamber1", import.meta.url).href;
-  let reduced = false,
+  let sheet,
+    idle,
+    chosen,
+    readyId = "echo",
+    reduced = false,
     slow = false,
     loaded = false;
-  // Only repaint the robot's part of the table between turns.
+  let reactionUntil = 0,
+    reactionOffset = 0,
+    previousRound = 0,
+    previousPhase;
+  function react(kind) {
+    if (!reduced) {
+      reactionUntil = performance.now() + 530;
+      reactionOffset =
+        kind === "shield" ? 5 : kind === "hit" || kind === "lose" ? 9 : 3;
+    }
+  }
+  // Only repaint the operator crop. The board and routing projections remain
+  // the same for both renderers and for every portrait.
   function idleFrame() {
-    if (document.hidden || reduced || !loaded || !idle.naturalWidth) return;
-    // Six columns of 201×177 crops from the five-second Three.js idle.
-    const i = Math.floor((performance.now() * 24) / 5000) % 24;
+    if (
+      document.hidden ||
+      reduced ||
+      !loaded ||
+      !idle?.naturalWidth ||
+      chosen !== readyId
+    )
+      return;
+    const echo = readyId === "echo",
+      cols = 6,
+      frames = echo ? 24 : 18;
+    const [x, y, w, h] = echo ? [161, 78, 201, 177] : [129, 50, 266, 224];
+    const t = performance.now(),
+      offset = t < reactionUntil ? reactionOffset : 0;
+    const i =
+      (Math.floor((t * frames) / opponents[readyId].idleMs) + offset) % frames;
     ctx.drawImage(
       idle,
-      (i % 6) * 201,
-      Math.floor(i / 6) * 177,
-      201,
-      177,
-      161,
-      78,
-      201,
-      177,
+      (i % cols) * w,
+      Math.floor(i / cols) * h,
+      w,
+      h,
+      x,
+      y,
+      w,
+      h,
     );
   }
   let loop;
@@ -42,19 +69,51 @@ export function createMotion() {
   const observer = new ResizeObserver(syncProps);
   observer.observe(canvas);
   function paint() {
-    if (loaded) ctx.drawImage(sheet, 0, 0);
+    if (loaded && sheet?.complete && sheet.naturalWidth)
+      ctx.drawImage(sheet, 0, 0);
   }
-  sheet.onload = () => {
-    canvas.width = sheet.naturalWidth;
-    canvas.height = sheet.naturalHeight;
-    loaded = true;
-    paint();
-    syncProps();
-    canvas.dataset.rendered = "true";
-  };
-  sheet.onerror = () => root.classList.add("fallback");
-  sheet.src = new URL("./assets/hub.webp?v=chamber1", import.meta.url).href;
+  function loadOpponent(id) {
+    if (chosen === id) return;
+    chosen = id;
+    const image = new Image(),
+      sprites = new Image();
+    idle = null;
+    image.onload = () => {
+      if (chosen !== id || sheet !== image) return;
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      loaded = true;
+      readyId = id;
+      idle = sprites;
+      paint();
+      syncProps();
+      canvas.dataset.opponent = id;
+      canvas.dataset.rendered = "true";
+    };
+    image.onerror = () => {
+      if (sheet === image) root.classList.add("fallback");
+    };
+    sheet = image;
+    const path =
+      id === "echo"
+        ? "./assets/hub.webp?v=chamber1"
+        : "./assets/opponents/" + id + ".webp";
+    const idlePath =
+      id === "echo"
+        ? "./assets/idle.webp?v=chamber1"
+        : "./assets/opponents/" + id + "-idle.webp";
+    image.src = new URL(path, import.meta.url).href;
+    sprites.src = new URL(idlePath, import.meta.url).href;
+  }
+  loadOpponent("echo");
   return {
+    react,
+    dispose() {
+      clearInterval(loop);
+      observer.disconnect();
+      chosen = null;
+      sheet = idle = null;
+    },
     pulsePath(near) {
       if (!loaded) return;
       const rect = canvas.getBoundingClientRect();
@@ -72,6 +131,20 @@ export function createMotion() {
       ];
     },
     update(o, g) {
+      loadOpponent(opponentId(g?.opponent));
+      if (g?.opponent && !g.replay) {
+        if (g.phase === "end" && previousPhase === "play")
+          react(g.turn === "two" ? "win" : "lose");
+        else if (
+          g.phase === "play" &&
+          (g.round !== previousRound || previousPhase !== "play")
+        )
+          react("round");
+      }
+      if (!g?.replay) {
+        previousPhase = g?.phase;
+        previousRound = g?.round ?? 0;
+      }
       props.replaceChildren();
       if (g?.phase === "play" && !g.covered) {
         [...new Set(g.hand)].forEach((name, i) => {
