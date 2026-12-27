@@ -4,24 +4,25 @@ export function createMotion() {
     ctx = canvas.getContext("2d");
   const sheet = new Image(),
     idle = new Image();
-  idle.src = new URL("./assets/idle.webp", import.meta.url).href;
+  idle.src = new URL("./assets/idle.webp?v=chamber1", import.meta.url).href;
   let reduced = false,
     slow = false,
     loaded = false;
   // Only repaint the robot's part of the table between turns.
   function idleFrame() {
     if (document.hidden || reduced || !loaded || !idle.naturalWidth) return;
-    const i = Math.floor((performance.now() * 60) / 5000) % 60;
+    // Six columns of 201×177 crops from the five-second Three.js idle.
+    const i = Math.floor((performance.now() * 24) / 5000) % 24;
     ctx.drawImage(
       idle,
-      (i % 10) * 224,
-      Math.floor(i / 10) * 210,
-      224,
-      210,
-      150,
-      0,
-      224,
-      210,
+      (i % 6) * 201,
+      Math.floor(i / 6) * 177,
+      201,
+      177,
+      161,
+      78,
+      201,
+      177,
     );
   }
   let loop;
@@ -52,7 +53,7 @@ export function createMotion() {
     canvas.dataset.rendered = "true";
   };
   sheet.onerror = () => root.classList.add("fallback");
-  sheet.src = new URL("./assets/hub.webp", import.meta.url).href;
+  sheet.src = new URL("./assets/hub.webp?v=chamber1", import.meta.url).href;
   return {
     pulsePath(near) {
       if (!loaded) return;
@@ -64,9 +65,10 @@ export function createMotion() {
       );
       const top = rect.top + (rect.height - height) / 2;
       const x = rect.left + rect.width / 2;
+      // Normalized projections of the console and grid lights in hub.webp.
       return [
-        { x, y: top + height * 0.52 },
-        { x, y: top + height * (near ? 0.895 : 0.434) },
+        { x, y: top + height * 0.548 },
+        { x, y: top + height * (near ? 0.895 : 0.463) },
       ];
     },
     update(o, g) {

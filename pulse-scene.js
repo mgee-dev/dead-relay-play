@@ -86,6 +86,9 @@ export function createPulseScene(hub, core, coil, lamps) {
   }
 
   return {
+    get spillLight() {
+      return light;
+    },
     get camera() {
       return camera;
     },
