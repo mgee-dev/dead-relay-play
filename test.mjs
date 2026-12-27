@@ -1,3 +1,14 @@
+import { decide, evaluate, observe } from "./ai/evaluate.js";
+import { legalActions, itemOutcomes } from "./ai/actions.js";
+import { difficulties } from "./ai/difficulty.js";
+import { rawSurgeChance } from "./ai/probability.js";
+import {
+  compare,
+  pairings,
+  settingsFor,
+  simulateMatch,
+  variants,
+} from "./ai/simulation.mjs";
 import { cleanPreset } from "./presets.js";
 import {
   opponents,
@@ -5,9 +16,8 @@ import {
   selectOpponent,
   opponentName,
   rerollOpponent,
-  preferredItems,
-  routePreference,
 } from "./opponents.js";
+import {preferredItems,routePreference} from "./ai/legacy.js";
 import { buildReplay, replayController, replaySeats } from "./replay.js";
 import {
   analyzeHistory,
@@ -1275,4 +1285,214 @@ test("random rematches draw again while fixed and non-solo matches keep their op
     assert.equal(JSON.stringify(fixed), before);
   }
   assert.equal(opponentName("echo", "ECHO"), "Static");
+});
+
+test("AI observation is independent of hidden queue order, rival items and rival scans", () => {
+  const a = match(["Shield", "Spyglass"], [true, false, true, false]);
+  const b = match(["Shield", "Spyglass"], [false, true, false, true]);
+  a.players[1].hand = ["Amplifier", "Repair Pack"];
+  b.players[1].hand = ["Discard", "Steal"];
+  a.players[1].peek = true;
+  b.players[1].peek = false;
+  const own = observe(a, a.players[0]),
+    other = observe(b, b.players[0]);
+  assert.deepEqual(own, other);
+  assert.deepEqual(evaluate(own), evaluate(other));
+  a.players[0].peek = false;
+  assert.equal(rawSurgeChance(observe(a, a.players[0])), 0);
+  assert.equal(rawSurgeChance(other), 0.5);
+  own.hand.pop();
+  own.used.push("Jammer");
+  assert.equal(a.players[0].hand.length, 2);
+  assert.deepEqual(a.used, []);
+});
+
+test("item forecasts preserve conditional counts and recovery probabilities", () => {
+  const r = match(["Discard", "Unstable Battery"], [true, true, false]);
+  const actor = r.players[0];
+  actor.hp = 3;
+  const state = observe(r, actor);
+  const discard = itemOutcomes(state, "Discard");
+  assert.equal(discard.length, 3);
+  assert.ok(
+    discard.every(
+      ({ next }) => next.total === 2 && typeof next.peek === "boolean",
+    ),
+  );
+  assert.ok(
+    Math.abs(
+      discard.reduce(
+        (sum, row) => sum + row.weight * Number(row.next.peek),
+        0,
+      ) -
+        2 / 3,
+    ) < 1e-12,
+  );
+  assert.deepEqual(
+    itemOutcomes(state, "Unstable Battery").map(({ next, weight }) => [
+      next.hp,
+      weight,
+    ]),
+    [
+      [5, 2 / 3],
+      [2, 1 / 3],
+    ],
+  );
+  actor.peek = false;
+  const known = itemOutcomes(observe(r, actor), "Discard");
+  assert.deepEqual(
+    known.map(({ next, weight }) => [next.surges, next.peek, weight]),
+    [[2, true, 1]],
+  );
+});
+
+test("AI enumerates only actions accepted by the game, subject to its difficulty limit", () => {
+  const hands = [
+    ["Jammer", "Inverter", "Amplifier", "Shield"],
+    ["Steal", "Spyglass", "Discard", "Unstable Battery"],
+    ["Repair Pack", "Amplifier", "Shield", "Jammer"],
+  ];
+  for (const opponent of Object.keys(opponents))
+    for (const difficulty of Object.keys(difficulties)) {
+      for (const hand of hands)
+        for (const used of [[], ["Jammer"], ["Shield"], ["Repair Pack"]]) {
+          const r = match([...hand], [false, true, true, false]);
+          const actor = r.players[0];
+          actor.hp = 3;
+          r.players[1].hand = ["Spyglass"];
+          Object.assign(r, { opponent, difficulty, used, itemLimit: 3 });
+          const view = observe(r, actor);
+          const allowed = legalActions(view, difficulties[difficulty]);
+          for (const action of allowed) {
+            const copy = structuredClone(r);
+            assert.equal(
+              act(
+                copy,
+                copy.players[0],
+                action.name,
+                action.target === "self" ? "one" : "two",
+                () => 1,
+              ),
+              true,
+            );
+          }
+          const choice = decide(view, () => 512);
+          assert.ok(
+            allowed.some(
+              (action) =>
+                action.name === choice.name && action.target === choice.target,
+            ),
+          );
+          assert.ok(evaluate(view).nodes <= difficulties[difficulty].nodes);
+        }
+    }
+});
+
+test("resource evaluation saves redundant items and uses guaranteed recovery", () => {
+  const m = match(["Amplifier", "Repair Pack", "Shield"], [false, false]);
+  const actor = m.players[0];
+  m.difficulty = "Hard";
+  actor.shield = true;
+  actor.peek = false;
+  assert.deepEqual(
+    decide(observe(m, actor), () => 512),
+    { name: "Route", target: "self" },
+  );
+  actor.hp = 1;
+  assert.equal(decide(observe(m, actor), () => 512).name, "Repair Pack");
+  const risk = match([], [true, true]);
+  risk.players[0].hp = 1;
+  assert.deepEqual(
+    decide(observe(risk, risk.players[0]), () => 512),
+    { name: "Route", target: "rival" },
+  );
+});
+
+test("personality tuning is independent of difficulty and affects decisions", () => {
+  const m = match(
+    ["Shield", "Spyglass", "Jammer", "Inverter"],
+    [false, false, true, true],
+  );
+  m.players[0].hp = 2;
+  const scores = Object.keys(opponents).map((opponent) => {
+    Object.assign(m, { opponent, difficulty: "Medium" });
+    const { scores, nodes } = evaluate(observe(m, m.players[0]));
+    assert.ok(nodes <= difficulties.Medium.nodes);
+    assert.ok(scores.every((row) => Number.isFinite(row.score)));
+    return JSON.stringify(scores);
+  });
+  assert.equal(new Set(scores).size, 5);
+});
+
+test("seeded simulation is reproducible and leaves browser state alone", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const touched = [];
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem(key) {
+        touched.push(key);
+      },
+      setItem(key) {
+        touched.push(key);
+      },
+    },
+  });
+  try {
+    const settings = settingsFor("full", {
+      pulseDistribution: "variable",
+      itemLimit: "unlimited",
+      firstTurn: "random",
+    });
+    const competitors = [variants[2], variants[11]];
+    const withoutTiming = ({ times, ...rest }) => rest;
+    for (let seed = 0; seed < 30; seed++) {
+      const a = withoutTiming(simulateMatch(competitors, settings, seed));
+      const b = withoutTiming(simulateMatch(competitors, settings, seed));
+      assert.deepEqual(a, b);
+      assert.ok(a.winner === 0 || a.winner === 1);
+      assert.deepEqual(a.invalid, [0, 0]);
+      assert.equal(
+        a.actions,
+        a.turns +
+          Object.values(a.items[0]).reduce((x, y) => x + y, 0) +
+          Object.values(a.items[1]).reduce((x, y) => x + y, 0),
+      );
+    }
+    assert.deepEqual(touched, []);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else delete globalThis.localStorage;
+  }
+});
+
+test("seat-swapped benchmarks account for each result and separate the difficulty tiers", () => {
+  const settings = settingsFor("classic");
+  assert.equal(pairings("round-robin").length, 105);
+  assert.equal(pairings("baseline").length, 15);
+  assert.throws(() => settingsFor("quick", { max: 0 }));
+  const args = { pairs: 65, seed: 85579, settings };
+  let mediumWins = 0,
+    hardWins = 0;
+  for (let index = 0; index < variants.length; index += 3) {
+    const [easy, medium, hard] = variants.slice(index, index + 3);
+    const a = compare(medium, easy, args),
+      b = compare(hard, medium, args);
+    for (const result of [a, b]) {
+      assert.equal(result.wins + result.losses + result.draws, result.games);
+      assert.deepEqual(result.starts, [args.pairs, args.pairs]);
+      assert.deepEqual(result.invalid, [0, 0]);
+      assert.ok(
+        result.winRate >= result.confidence95[0] &&
+          result.winRate <= result.confidence95[1],
+      );
+      assert.equal(result.startWins + result.followWins, result.wins);
+      assert.ok(result.averageActions >= result.averageTurns);
+      assert.equal(Object.keys(result.items[0]).length, 9);
+    }
+    mediumWins += a.winRate;
+    hardWins += b.winRate;
+  }
+  assert.ok(mediumWins / 5 > 0.54);
+  assert.ok(hardWins / 5 > 0.51);
 });
