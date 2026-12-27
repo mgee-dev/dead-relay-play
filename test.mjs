@@ -542,7 +542,7 @@ test("old saved presets load with balanced distribution", async () => {
 
 
 test("weighted refills preserve the battery roll and inventory constraints", () => {
-  const expected = { Spyglass: 11, Discard: 10, Jammer: 9, Inverter: 9, Steal: 10, Shield: 8, Amplifier: 10, "Repair Pack": 10, Equilibrium: 5, Generator: 3, Spectrum: 6, Delay: 4 };
+  const expected = { Spyglass: 12, Discard: 11, Jammer: 9, Inverter: 9, Steal: 10, Shield: 8, Amplifier: 11, "Repair Pack": 11, Equilibrium: 4, Generator: 2, Spectrum: 5, Delay: 3 };
   const counts = {};
   for (let i = 0; i < 285; i++) {
     const item = drawItem(n => { assert.ok(n === 20 || n === 285); return n === 20 ? 1 : i; });
@@ -552,7 +552,7 @@ test("weighted refills preserve the battery roll and inventory constraints", () 
   assert.equal(drawItem(() => 0), "Unstable Battery");
   let size;
   drawItem(n => { size = n; return 0; }, ["Shield", "Unstable Battery"], ["Spyglass"], []);
-  assert.equal(size, 285 - 16 - 11);
+  assert.equal(size, 285 - 16 - 12);
   for (let i = 0; i < 1; i++) {
     const item = drawItem(n => n - 1, ["Shield", "Shield", "Unstable Battery"], [], ["Repair Pack"], 1);
     assert.ok(!["Shield", "Unstable Battery", "Repair Pack"].includes(item));

@@ -27,18 +27,18 @@ const classicWeights = {
   "Repair Pack": 13,
 };
 export const refillWeights = Object.freeze({
-  Spyglass: 11,
-  Discard: 10,
+  Spyglass: 12,
+  Discard: 11,
   Jammer: 9,
   Inverter: 9,
   Steal: 10,
   Shield: 8,
-  Amplifier: 10,
-  "Repair Pack": 10,
-  Equilibrium: 5,
-  Generator: 3,
-  Spectrum: 6,
-  Delay: 4,
+  Amplifier: 11,
+  "Repair Pack": 11,
+  Equilibrium: 4,
+  Generator: 2,
+  Spectrum: 5,
+  Delay: 3,
 });
 function drawItem(
   random = rand,

@@ -19,23 +19,23 @@ The host checks eligibility and sends the new public queue counts. Only the acti
 
 These are the exact percentages for a draw with all items eligible and equal inventory weights. Opening hands retain the original pool and no-repeat set selection. The four additions are **refill-only**, including in custom matches. Campaign openings and refills use the original scripted kits and original weights.
 
-| Item | Main | First proposal | Final |
-| --- | ---: | ---: | ---: |
-| Spyglass | 14% | 10% | 11% |
-| Discard | 12% | 9% | 10% |
-| Jammer | 11% | 8% | 9% |
-| Inverter | 12% | 9% | 9% |
-| Steal | 12% | 9% | 10% |
-| Shield | 9% | 7% | 8% |
-| Amplifier | 12% | 9% | 10% |
-| Repair Pack | 13% | 10% | 10% |
-| Unstable Battery | 5% | 5% | 5% |
-| Equilibrium | 0% | 5% | 5% |
-| Generator | 0% | 4% | 3% |
-| Spectrum | 0% | 7% | 6% |
-| Delay | 0% | 8% | 4% |
+| Item | Original main | First proposal | Item Engine 2.0 launch | Current |
+| --- | ---: | ---: | ---: | ---: |
+| Spyglass | 14% | 10% | 11% | 12% |
+| Discard | 12% | 9% | 10% | 11% |
+| Jammer | 11% | 8% | 9% | 9% |
+| Inverter | 12% | 9% | 9% | 9% |
+| Steal | 12% | 9% | 10% | 10% |
+| Shield | 9% | 7% | 8% | 8% |
+| Amplifier | 12% | 9% | 10% | 11% |
+| Repair Pack | 13% | 10% | 10% | 11% |
+| Unstable Battery | 5% | 5% | 5% | 5% |
+| Equilibrium | 0% | 5% | 5% | 4% |
+| Generator | 0% | 4% | 3% | 2% |
+| Spectrum | 0% | 7% | 6% | 5% |
+| Delay | 0% | 8% | 4% | 3% |
 
-Battery rolls independently at 1 in 20 while eligible. The rest are weighted draws from 95 base tickets. Multiply each eligible item's tickets by 1 if held, 2 if last dealt and currently absent, or 3 if neither. A normal item cannot appear twice in the same refill or exceed two copies in hand. Battery is ineligible while held, and neither recovery item is drawn for one-power presets. For example, with only Shield held and no recently dealt items, Shield gets 8 of 269 tickets. With Battery eligible that is about 2.83% per draw, down from 8%. The first proposal gave the new modules 24% combined base availability. Delay was used in 5% of its Classic deals and the richer pool shortened games, so the final proposal reduces the four modules to 18%.
+Battery rolls independently at 1 in 20 while eligible. The rest are weighted draws from 95 base tickets. Multiply each eligible item's tickets by 1 if held, 2 if last dealt and currently absent, or 3 if neither. A normal item cannot appear twice in the same refill or exceed two copies in hand. Battery is ineligible while held, and neither recovery item is drawn for one-power presets. For example, with only Shield held and no recently dealt items, Shield gets 8 of 269 tickets. With Battery eligible that is about 2.83% per draw, down from 8%. The first proposal gave the new modules 24% combined base availability. Delay was used in 5% of its Classic deals and the richer pool shortened games, so the launch distribution reduced the four modules to 18%. Following player feedback, the current distribution reduces their combined base share to 14%, redistributing one percentage point each to Spyglass, Discard, Amplifier and Repair Pack. The two-item refill, campaign pool, opening hands, inventory weighting and item effects remain unchanged. The simulation reports below describe the earlier distributions, not this later adjustment.
 
 ## Initial PR comparison
 
