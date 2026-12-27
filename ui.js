@@ -143,7 +143,7 @@ function compatibility() {
 
 if (o["Compatibility mode"]) compatibility();
 else
-  import("./scene.js?v=items2")
+  import("./scene.js?v=items2-reset")
     .then((m) => {
       if (o["Compatibility mode"] || $("#scene").classList.contains("motion")) return;
       scene = m.create(o);

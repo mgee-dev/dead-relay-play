@@ -1,3 +1,5 @@
+import { Group, PointLight } from "./three/three.module.min.js";
+import { createItemScene } from "./item-scene.js";
 import { itemCues, itemFrame, receivedItem, remainingItems } from "./item-cues.js";
 import { itemPose, itemSignals } from "./item-kinetics.js";
 import { graphicsPresets, graphicsQuality } from "./graphics-quality.js";
@@ -1622,4 +1624,82 @@ test("persistent effects follow the current perspective and replay turn boundari
     replay.frames.find((f) => f.event?.kind === "pulse").skip,
     false,
   );
+});
+
+test("cached item transforms survive 60 replay activations per item, including seeks and cancellations", async () => {
+  const hub = new Group();
+  const names = ["Spyglass", "Discard"];
+  const models = Object.fromEntries(
+    names.map((name) => {
+      const body = new Group();
+      body.name = name;
+      body.position.set(1, 2, 3);
+      body.rotation.y = 0.15;
+      body.visible = false;
+      for (let i = 0; i < 4; i++) {
+        const part = new Group();
+        part.position.set(i, i + 0.3, -i);
+        part.rotation.set(0.2, i * 0.1, -0.3, "ZXY");
+        part.scale.set(1, 0.5, 2);
+        body.add(part);
+      }
+      return [name, body];
+    }),
+  );
+  const scene = createItemScene(hub, models, new PointLight());
+  const transforms = (body) =>
+    [body, ...body.children].map((part) => [
+      part.position.toArray(),
+      part.rotation.toArray(),
+      part.scale.toArray(),
+    ]);
+  for (const name of names) {
+    const initial = transforms(models[name].clone());
+    const cue = { name, near: true };
+    const track = {
+      frames: [{}, { event: { kind: "item", item: name } }],
+      actions: [1],
+      rounds: [0],
+    };
+    let finish, animated;
+    const replay = replayController(track, {
+      paint() {},
+      animate(_frame, _speed, signal, arrive) {
+        scene.draw(itemFrame(cue, 0.56, {}), "High");
+        return new Promise((resolve) => {
+          signal.addEventListener(
+            "abort",
+            () => {
+              scene.reset();
+              resolve();
+            },
+            { once: true },
+          );
+          finish = () => {
+            scene.draw(itemFrame(cue, 1, {}), "High");
+            scene.draw(null);
+            arrive();
+            resolve();
+          };
+        });
+      },
+    });
+    for (let n = 0; n < 60; n++) {
+      replay.play();
+      await flushReplay();
+      const body = hub.getObjectByName(name);
+      const pose = transforms(body);
+      assert.notDeepEqual(pose.slice(1), initial.slice(1));
+      if (n === 0) animated = pose;
+      else assert.deepEqual(pose, animated);
+      if (n % 3 === 0) replay.seek(1);
+      else if (n % 3 === 1) replay.pause();
+      else finish();
+      await flushReplay();
+      assert.equal(replay.playing, false);
+      assert.equal(body.visible, false);
+      assert.deepEqual(transforms(body), initial);
+    }
+    replay.dispose();
+  }
 });

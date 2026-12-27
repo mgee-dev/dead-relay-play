@@ -1,4 +1,4 @@
-import { createItemScene } from "./item-scene.js?v=items2";
+import { createItemScene } from "./item-scene.js?v=items2-reset";
 import { createRobot } from "./robot-models.js?v=graphics2";
 import {
   createSurfaces,

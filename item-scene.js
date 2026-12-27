@@ -50,15 +50,42 @@ export function createItemScene(hub, models, accent) {
   const holder = new T.Group();
   effects.add(holder);
   const copy = new Map();
+  function component(part) {
+    return {
+      part,
+      position: Object.freeze(part.position.toArray()),
+      rotation: Object.freeze(part.rotation.toArray()),
+      scale: Object.freeze(part.scale.toArray()),
+    };
+  }
+  function restore({ part, position, rotation, scale }) {
+    part.position.fromArray(position);
+    part.rotation.fromArray(rotation);
+    part.scale.fromArray(scale);
+  }
   function module(name) {
-    if (name === "Repair Pack") return repairKit;
-    if (!name) return cargo;
     if (!copy.has(name)) {
-      const clone = models[name].clone();
-      holder.add(clone);
-      copy.set(name, clone);
+      const body =
+        name === "Repair Pack"
+          ? repairKit
+          : !name
+            ? cargo
+            : models[name].clone();
+      if (!body.parent) holder.add(body);
+      copy.set(name, {
+        body,
+        root: component(body),
+        parts: body.children.map(component),
+      });
     }
     return copy.get(name);
+  }
+  function releaseModel() {
+    if (!model) return;
+    restore(model.root);
+    for (const part of model.parts) restore(part);
+    model.body.visible = false;
+    model = null;
   }
 
   const barrierMaterial = new T.MeshBasicMaterial({
@@ -151,7 +178,6 @@ export function createItemScene(hub, models, accent) {
     sourceYaw,
     active,
     model,
-    base = null,
     rotor = 0,
     rotorBase = 0,
     relay = 0;
@@ -172,8 +198,7 @@ export function createItemScene(hub, models, accent) {
     accent.intensity = 0;
     rotor = 0;
     relay = 0;
-    if (model) model.visible = false;
-    model = null;
+    releaseModel();
     return wasActive;
   }
   reset();
@@ -219,46 +244,41 @@ export function createItemScene(hub, models, accent) {
         if (local) original.visible = false;
       }
       const pose = itemPose(frame, source, tier === "Low");
-      const body = module(name === "Steal" ? frame.outcome?.stolen : name);
-      if (model !== body) {
-        if (model) model.visible = false;
-        model = body;
-        base = body.children.map((part) => [
-          part,
-          part.position.clone(),
-          part.rotation.clone(),
-        ]);
+      const next = module(name === "Steal" ? frame.outcome?.stolen : name);
+      if (model !== next) {
+        releaseModel();
+        model = next;
       }
-      model.visible = true;
-      model.position.set(...pose.position);
+      const { body, parts } = model;
+      body.position.set(...pose.position);
       const lift = name === "Steal" ? 1 : ease(frame.t / 0.29);
-      model.rotation.set(
+      body.rotation.set(
         pose.pitch,
         T.MathUtils.lerp(sourceYaw, pose.yaw, lift),
         0,
       );
-      model.scale.setScalar(
+      body.scale.setScalar(
         (name === "Steal" ? 0.68 : 0.95) * (0.89 + pose.alpha * 0.11),
       );
       if (name === "Spyglass")
-        for (const [part, p, r] of base.slice(0, 3)) {
-          part.position.y = p.y + pose.open * 0.18;
-          part.rotation.z = r.z + pose.open * 0.6;
+        for (const { part, position, rotation } of parts.slice(0, 3)) {
+          part.position.y = position[1] + pose.open * 0.18;
+          part.rotation.z = rotation[2] + pose.open * 0.6;
         }
       if (name === "Discard")
-        for (const [part, , r] of base.slice(1)) {
-          part.rotation.y = r.y + pose.rotor;
+        for (const { part, rotation } of parts.slice(1)) {
+          part.rotation.y = rotation[1] + pose.rotor;
         }
       if (name === "Repair Pack") lid.rotation.x = -pose.open * 1.56;
       if (name === "Unstable Battery" && !frame.committed)
-        model.rotation.z = Math.sin(frame.t * 58) * 0.019 * pose.open;
-      model.visible = pose.alpha > 0.05;
-      if (pose.alpha < 0.35) model.scale.multiplyScalar(lerpOut(pose.alpha));
+        body.rotation.z = Math.sin(frame.t * 58) * 0.019 * pose.open;
+      body.visible = pose.alpha > 0.05;
+      if (pose.alpha < 0.35) body.scale.multiplyScalar(lerpOut(pose.alpha));
       liveCoils.visible = name === "Amplifier" && pose.alpha > 0.07;
       if (liveCoils.visible) {
-        liveCoils.position.copy(model.position);
-        liveCoils.rotation.copy(model.rotation);
-        liveCoils.scale.copy(model.scale);
+        liveCoils.position.copy(body.position);
+        liveCoils.rotation.copy(body.rotation);
+        liveCoils.scale.copy(body.scale);
         for (const pin of liveCoils.children) pin.scale.y = 0.27 * pose.open;
       }
       effects.visible = true;
