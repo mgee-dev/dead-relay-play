@@ -1,4 +1,4 @@
-import { challengeById, tutorialById } from "./mastery-data.js?v=mastery1";
+import { challengeById, tutorialById } from "./mastery-data.js?v=recovery-refills";
 
 export const masteryKey = "dead-relay.mastery.v1";
 const empty = () => ({ version: 1, best: {}, lessons: [] });

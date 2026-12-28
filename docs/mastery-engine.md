@@ -9,7 +9,7 @@ Open **Mastery** from the main menu to play any of the 30 challenges, revisit an
 | Probability and conditional information | Carrier odds · Check the carrier · Inside the window · Shifted evidence · Expected load |
 | Item combinations | Reverse the load · Hold under load · Pull from stock · Scan overlap · Reshape then read |
 | Resource management | Reserve the guard · Last reserve · Spend the useful slot · Make room · Preserve the reserve |
-| Queue manipulation | Rotate the head · Fill to ten · Balance eight · Capacity check · Carry the scan |
+| Queue manipulation | Remove the head · Fill to ten · Balance eight · Capacity check · Carry the scan |
 | Turn and initiative | Keep the carrier · Pass with purpose · Own the follow-up · Price of initiative · One module, two threats |
 | Advanced strategy | Decisions and outcomes · Clean finish · Protect initiative · Shielded target · Proof of control |
 
@@ -30,10 +30,12 @@ The displayed route probabilities use the composition, scans, shields and modifi
 | Module | Evidence carried through a hypothetical use |
 | --- | --- |
 | Spyglass, Spectrum | Condition on each possible displayed head result or three-slot count. |
-| Delay, Discard | Rotate the existing orders, or remove the head and condition on both the removal and the replacement scan. |
+| Discard | Remove the head and condition on both the removal and the replacement scan. |
 | Inverter, Amplifier | Inverter changes the resolved head type while preserving raw order and probability. Amplifier changes damage only. |
 | Generator | Insert one of each type in distinct random slots and weight the resulting orders by how often they occur. The original relative order still matters. |
 | Equilibrium | Replace the queue with a fresh shuffle conditional on the new mix. Odd totals branch evenly between the two possible extra pulses. |
+
+Archived decision reviews can also reconstruct the queue rotation from Delay.
 
 With three Surges and one Clear and a Spyglass-confirmed Clear head, Inverter makes the resolved head a certain Surge. Amplifier then gives **2.0 expected rival power loss** against an unshielded rival with at least two power. A later step of the same recorded turn can use the actor’s pre-inversion note when it is available and the queue has not changed. Plans must be legal in every branch where play continues. Terminal branches contribute their item effects and never route another pulse. Shield and remaining power cap the expected damage.
 

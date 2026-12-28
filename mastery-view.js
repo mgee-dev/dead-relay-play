@@ -4,22 +4,22 @@ import {
   tutorials,
   challengeById,
   tutorialById,
-} from "./mastery-data.js?v=mastery1";
+} from "./mastery-data.js?v=recovery-refills";
 import {
   earnedMilestones,
   milestones,
   masteryStore,
-} from "./mastery-progress.js?v=mastery1";
+} from "./mastery-progress.js?v=recovery-refills";
 import {
   isDrill,
   startLab,
   labAction,
   quizResult,
-} from "./mastery-lab.js?v=mastery1";
+} from "./mastery-lab.js?v=recovery-refills";
 import {
   itemReference,
   refillExplanation,
-} from "./mastery-reference.js?v=mastery1";
+} from "./mastery-reference.js?v=recovery-refills";
 
 export { masteryStore, isDrill, startLab, labAction, quizResult };
 export const exerciseById = (id) =>
@@ -35,7 +35,7 @@ const goalNames = {
   guard: "Prepare Shield",
   healed: "Restore power",
   blocked: "Absorb a certain local Surge",
-  delayed: "Move the head with Delay",
+  discarded: "Remove the head with Discard",
   added: "Add one of each pulse type",
   balanced: "Achieve the nearest even mix",
   capacity: "Reach ten pulses",

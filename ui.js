@@ -1,4 +1,4 @@
-import { relayTimings } from "./relay.js?v=online2-review";
+import { relayTimings } from "./relay.js?v=recovery-refills";
 import { clueText, spectrumMask } from "./intel.js?v=item-engine";
 import { chapters, chapterById, missionById } from "./campaign-data.js?v=campaign1";
 import { campaignStore, evaluateMission, nextMission, validateCampaign, unlocked } from "./campaign-progress.js?v=campaign1";
@@ -22,7 +22,7 @@ import {
   detailedMarkup,
   paintWinChart,
 } from "./history-view.js?v=item-engine";
-import { room, guestView, readView, validCode } from "./online.js?v=online2-review";
+import { room, guestView, readView, validCode } from "./online.js?v=recovery-refills";
 import {
   applyGuestMove,
   guestRecovery,
@@ -35,13 +35,13 @@ import {
   validAck,
   validMove,
   validTicket,
-} from "./online-session.js?v=online2-review";
+} from "./online-session.js?v=recovery-refills";
 import { createMotion } from "./motion.js?v=env1-shutters";
 import { decisionNotebook, observeDecision, validateObservation } from "./decision-notes.js?v=mastery1";
 import { itemVisual } from "./item-visual.js?v=item-engine";
 import { receivedItem } from "./item-cues.js?v=item-engine";
-import { start, act, bot } from "./game.js?v=mastery1";
-import { help, itemRarity, turnPanel } from "./turn.js?v=item-rarity2";
+import { start, act, bot } from "./game.js?v=recovery-refills";
+import { help, itemRarity, turnPanel } from "./turn.js?v=recovery-refills";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, sound, pulseSound } from "./audio.js?v=replay1";
 import {
@@ -1135,7 +1135,7 @@ async function masteryAction(op, id) {
   if (!masteryUI) {
     const origin = main.firstElementChild;
     try {
-      masteryUI = await import("./mastery-view.js?v=mastery1");
+      masteryUI = await import("./mastery-view.js?v=recovery-refills");
     } catch {
       toast("The training terminal could not load. Try again.");
       return;
@@ -1261,6 +1261,7 @@ function lifetimePage() {
     })
     .join("");
   const itemRows = Object.entries(report.items)
+    .filter(([name, row]) => name !== "Delay" || row.dealt > 0 || row.used > 0)
     .map(
       ([name, row]) =>
         '<tr><th scope="row">' +
@@ -1484,7 +1485,7 @@ async function openReplay(record, analysis = false) {
     return;
   const origin = main.firstElementChild;
   let mountReplay;
-  try { ({ mountReplay } = await import("./replay-view.js?v=mastery-math")); }
+  try { ({ mountReplay } = await import("./replay-view.js?v=recovery-refills")); }
   catch { toast("Replay could not load. Try again."); return; }
   if (replay || main.firstElementChild !== origin || (match && match.phase !== "end")) return;
   const fromResult = !!main.querySelector(".match-result");
@@ -2144,6 +2145,7 @@ function powerLabel(p, max) {
 function itemSummary(g) {
   if (!g.stats) return "";
   const rows = Object.entries(g.stats)
+    .filter(([name, entry]) => name !== "Delay" || entry.dealt > 0 || entry.used.some(Boolean))
     .map(
       ([name, entry]) =>
         '<tr><th scope="row">' +
@@ -2508,7 +2510,7 @@ document.onclick = async (e) => {
     return popup(
       "How to play",
       (!match ? btn("mastery-tab", "Interactive tutorial", "hot", "tutorial") : "") +
-      "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. Balanced uses roughly equal counts; Variable favours roughly equal, one-third and two-thirds splits while allowing other mixed compositions. Both types are present at the start. With two pulses, the split is always one of each. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Jammer can pair with one Shield, Inverter, Repair Pack or Unstable Battery in either order. Choose one repair type. Reshape the queue before using Inverter or Amplifier. Equilibrium and Generator clear scans. Delay moves any private clues with the pulse positions. Inverter hides the next result until routing.</p>" +
+      "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. Balanced uses roughly equal counts; Variable favours roughly equal, one-third and two-thirds splits while allowing other mixed compositions. Both types are present at the start. With two pulses, the split is always one of each. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Jammer can pair with one Shield, Inverter, Repair Pack or Unstable Battery in either order. Choose one repair type. Reshape the queue before using Inverter or Amplifier. Equilibrium and Generator clear scans. Inverter hides the next result until routing. Repair Pack and Unstable Battery become more common in ordinary refills from round three.</p>" +
         Object.entries(help)
           .map(
             ([a, v]) =>

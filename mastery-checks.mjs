@@ -47,7 +47,7 @@ test("each challenge is unique, solvable, and can reach its three-star target", 
       const lab = startLab(challenge, random);
       const hand = lab.state.players.flatMap((p) => p.hand);
       assert.ok(
-        hand.every((item) => historyItems.includes(item)),
+        hand.every((item) => item !== "Delay" && historyItems.includes(item)),
         challenge.id,
       );
       assert.equal(lab.state.history, null);
@@ -148,7 +148,7 @@ test("the reference mirrors all actual refill rates, rarities and ordering", () 
     Spyglass: 12,
     Discard: 11,
     Amplifier: 11,
-    "Repair Pack": 11,
+    "Repair Pack": 14,
     Steal: 10,
     Jammer: 9,
     Inverter: 9,
@@ -156,14 +156,13 @@ test("the reference mirrors all actual refill rates, rarities and ordering", () 
     Spectrum: 5,
     "Unstable Battery": 5,
     Equilibrium: 4,
-    Delay: 3,
     Generator: 2,
   });
   const entries = Object.fromEntries(
     itemReference.map((entry) => [entry.name, entry]),
   );
   assert.equal(entries.Generator.rarity, "Epic");
-  assert.equal(entries.Delay.rarity, "Rare");
+  assert.equal(entries.Delay, undefined);
   assert.equal(entries.Shield.rarity, "Uncommon");
   assert.ok(entries.Inverter.after.includes("Amplifier"));
   assert.ok(!entries.Amplifier.after.includes("Inverter"));

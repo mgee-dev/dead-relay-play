@@ -1,4 +1,4 @@
-import { relayTimings, relayVersion } from "./relay.js?v=online2-review";
+import { relayTimings, relayVersion } from "./relay.js?v=recovery-refills";
 import {
   secret,
   validSecret,
