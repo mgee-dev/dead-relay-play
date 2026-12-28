@@ -4,7 +4,7 @@ import {
   spectrumMask,
   spectrumOutcomes,
 } from "../intel.js?v=item-engine";
-import { itemChoices } from "../rules.js?v=item-engine";
+import { itemChoices } from "../rules.js?v=recovery-refills";
 import {
   afterPulse,
   pulseOutcomes,

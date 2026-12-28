@@ -1,5 +1,5 @@
 import { publicForecast, raceValue } from "./forecast.js?v=item-review";
-import { itemOutcomes, legalActions, routes } from "./actions.js?v=item-engine";
+import { itemOutcomes, legalActions, routes } from "./actions.js?v=recovery-refills";
 import {
   afterPulse,
   pulseOutcomes,
@@ -59,7 +59,6 @@ const itemValue = {
   Equilibrium: 0.21,
   Generator: 0.17,
   Spectrum: 0.16,
-  Delay: 0.12,
 };
 function board(state, policy, personality, strategic = false) {
   if (!state.hp) return -24 - state.max;
@@ -71,7 +70,7 @@ function board(state, policy, personality, strategic = false) {
     state.hand.reduce(
       (sum, name, index) =>
         sum +
-        itemValue[name] *
+        (itemValue[name] ?? 0) *
           (strategic && state.hand.indexOf(name) !== index ? 0.58 : 1),
       0,
     ) +
@@ -179,7 +178,6 @@ export function evaluate(view) {
     if (!strategic) return actions;
     return actions.filter(({ name }) => {
       if (state.peek != null || state.clues?.length) return true;
-      if (name === "Delay") return false;
       if (name === "Equilibrium")
         return state.total % 2 !== 0 || state.surges * 2 !== state.total;
       return true;

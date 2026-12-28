@@ -3,8 +3,8 @@ import {
   spectrumMask,
   consumeClues,
 } from "./intel.js?v=item-engine";
-import { itemChoices } from "./rules.js?v=item-engine";
-import { itemOutcomes } from "./ai/actions.js?v=item-engine";
+import { itemChoices } from "./rules.js?v=recovery-refills";
+import { itemOutcomes } from "./ai/actions.js?v=recovery-refills";
 
 const bitCounts = new Uint8Array(1 << queueCapacity);
 for (let mask = 1; mask < bitCounts.length; mask++)
@@ -37,7 +37,7 @@ export const forecastStart = (view, evidence = view) => [
 ];
 
 export function forecastChoices(view) {
-  return itemChoices({ ...view, itemLimit: view.itemLimit ?? Infinity });
+  return itemChoices({ ...view, itemLimit: view.itemLimit ?? Infinity, includeRetired: true });
 }
 
 function insertBit(mask, at, bit) {

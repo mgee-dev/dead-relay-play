@@ -1,4 +1,4 @@
-import { start, act } from "./game.js?v=mastery1";
+import { start, act } from "./game.js?v=recovery-refills";
 import { privateChance } from "./intel.js?v=item-engine";
 
 export const isDrill = (exercise) => !!exercise.setup;
@@ -101,8 +101,8 @@ function verified(lab, before, after, target, goal) {
       return before.power > (setup.power?.[0] ?? 4);
     case "blocked":
       return target === "one" && before.risk === 1 && before.shield;
-    case "delayed":
-      return used.includes("Delay");
+    case "discarded":
+      return used.includes("Discard");
     case "added":
       return (
         after.total === setup.queue.length + 2 &&

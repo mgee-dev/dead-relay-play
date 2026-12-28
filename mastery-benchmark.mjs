@@ -16,7 +16,7 @@ const view = {
   max: 6,
   peek: null,
   clues: [[7, 2]],
-  hand: ["Delay", "Amplifier", "Discard", "Inverter"],
+  hand: ["Shield", "Amplifier", "Discard", "Inverter"],
   used: [],
   mult: 1,
   itemLimit: 3,
@@ -50,7 +50,7 @@ const generatorSample = observeDecision({
   ...view,
   total: 8,
   bad: 4,
-  hand: ["Generator", "Delay", "Spectrum", "Amplifier"],
+  hand: ["Generator", "Discard", "Spectrum", "Amplifier"],
 });
 const generatorReview = benchmark(() =>
   analyzeDecision(generatorSample, action),

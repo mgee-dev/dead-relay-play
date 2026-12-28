@@ -447,7 +447,7 @@ test("old saved presets load with balanced distribution", async () => {
 
 
 test("weighted refills preserve the battery roll and inventory constraints", () => {
-  const expected = { Spyglass: 12, Discard: 11, Jammer: 9, Inverter: 9, Steal: 10, Shield: 8, Amplifier: 11, "Repair Pack": 11, Equilibrium: 4, Generator: 2, Spectrum: 5, Delay: 3 };
+  const expected = { Spyglass: 12, Discard: 11, Jammer: 9, Inverter: 9, Steal: 10, Shield: 8, Amplifier: 11, "Repair Pack": 14, Equilibrium: 4, Generator: 2, Spectrum: 5 };
   const counts = {};
   for (let i = 0; i < 285; i++) {
     const item = drawItem(n => { assert.ok(n === 20 || n === 285); return n === 20 ? 1 : i; });
@@ -1964,7 +1964,7 @@ test("Generator inserts distinct positions, preserves order and enforces capacit
   assert.equal(state.pulses[6], true);
   assert.deepEqual(state.pulses.filter((_, index) => index !== 2 && index !== 6), original);
   assert.equal(state.players[0].peek, null);
-  assert.equal(play(state, "Delay"), true);
+  assert.equal(play(state, "Delay"), false);
   assert.equal(state.round, 1);
   assert.equal(state.turn, "one");
   assert.equal(play(match(["Generator"], Array(9).fill(false)), "Generator"), false);
@@ -1976,22 +1976,19 @@ test("Generator inserts distinct positions, preserves order and enforces capacit
   assert.equal(paired.pulses.filter(Boolean).length, 2);
 });
 
-test("Spectrum and Delay preserve private evidence by position through Spyglass and Discard", () => {
+test("Spectrum preserves private evidence by position through Spyglass and Discard", () => {
   const current = [true, false, false, true, true];
-  const state = match(["Spectrum", "Spyglass", "Delay", "Discard"], [...current]);
+  const state = match(["Spectrum", "Spyglass", "Discard"], [...current]);
   state.itemLimit = Infinity;
   const host = state.players[0];
   assert.equal(play(state, "Spectrum"), true);
   assert.deepEqual(host.clues, [[7, 2]]);
   assert.equal(play(state, "Spyglass"), true);
-  assert.equal(play(state, "Delay"), true);
-  assert.deepEqual(state.pulses, [true, true, false, false, true]);
-  assert.equal(host.peek, null);
-  assert.deepEqual(host.clues, [[19, 2], [16, 1]]);
-  assert.equal(rawSurgeChance(observe(state, host)), 0.5);
+  assert.equal(host.peek, true);
+  assert.equal(rawSurgeChance(observe(state, host)), 1);
   assert.equal(play(state, "Discard"), true);
-  assert.equal(host.peek, false);
-  assert.deepEqual(host.clues, [[9, 1], [8, 1]]);
+  assert.equal(host.peek, true);
+  assert.deepEqual(host.clues, [[3, 1]]);
   assert.equal(play(state, "Route", "one"), true);
   assert.deepEqual(host.clues, []);
 
@@ -2017,11 +2014,9 @@ test("private Spectrum stays with its owner and public changes survive guest and
   state.turn = "two";
   beginHistory(state, 10);
   const [host, guest] = state.players;
-  guest.hand = ["Spectrum", "Delay", "Generator"];
+  guest.hand = ["Spectrum", "Generator"];
   assert.equal(act(state, guest, "Spectrum", "one"), true);
   assert.deepEqual(readView(guestView(state)).clues, [[7, 1]]);
-  assert.equal(act(state, guest, "Delay", "one"), true);
-  assert.deepEqual(readView(guestView(state)).clues, [[19, 1]]);
   assert.equal(act(state, guest, "Generator", "one", () => 0), true);
   const view = readView(guestView(state));
   assert.deepEqual(view.clues, []);
@@ -2041,14 +2036,15 @@ test("private Spectrum stays with its owner and public changes survive guest and
   assert.deepEqual(readView({ ...guestView(state), turn: "two", clues: [[1024, 2]] }).clues, []);
 });
 
-test("AI uses legitimate Spectrum probabilities and can redirect a known Clear with Delay", () => {
+test("AI uses legitimate Spectrum probabilities and ignores retired Delay", () => {
   const state = match(["Delay", "Spectrum"], [true, true, false]);
   state.players[1].hp = 1;
   const host = state.players[0];
   host.peek = false;
   state.difficulty = "Hard";
   state.opponent = "echo";
-  assert.deepEqual(decide(observe(state, host), () => 0), { name: "Delay", target: null });
+  assert.ok(!legalActions(observe(state, host), { items: 3 }).some(({ name }) => name === "Delay"));
+  assert.equal(play(state, "Delay"), false);
 
   const a = match(["Spectrum", "Spyglass"], [true, false, true, false, false]);
   const b = match(["Spectrum", "Spyglass"], [false, true, false, true, false]);
@@ -2129,4 +2125,54 @@ test("campaign observations retain the original bounded planning policy", () => 
   assert.equal(view.campaign, true);
   assert.ok(evaluate(view).nodes <= difficulties.Hard.nodes);
   assert.equal(observe({ ...state, campaign: undefined }, state.players[0]).campaign, undefined);
+});
+
+test("healing drops rise in later ordinary refills without bypassing inventory limits", () => {
+  const compareRound = (round, batterySlots, normalSlots, repairSlots) => {
+    const randomFor = (n, ticket) => (slots) => slots === n ? n - 1 : ticket;
+    let repairs = 0;
+    let batteries = 0;
+    for (let i = 0; i < normalSlots; i++) {
+      const item = drawItem(randomFor(batterySlots, i), [], [], [], 4, undefined, round);
+      assert.notEqual(item, "Delay");
+      repairs += Number(item === "Repair Pack");
+    }
+    for (let ticket = 0; ticket < batterySlots; ticket++)
+      batteries += Number(drawItem((slots) => slots === batterySlots ? ticket : 0, [], [], [], 4, undefined, round) === "Unstable Battery");
+    assert.equal(repairs, repairSlots);
+    assert.equal(batteries, 1);
+  };
+  compareRound(2, 20, 285, 42);
+  compareRound(3, 15, 306, 63);
+  compareRound(5, 10, 327, 84);
+  for (const round of [2, 4, 6]) {
+    const rolls = (n) => n - 1;
+    assert.ok(!["Repair Pack", "Unstable Battery"].includes(drawItem(rolls, [], [], [], 1, undefined, round)));
+    const filled = drawItem(rolls, ["Repair Pack", "Repair Pack", "Unstable Battery"], [], [], 4, undefined, round);
+    assert.ok(!["Repair Pack", "Unstable Battery"].includes(filled));
+  }
+});
+
+test("new rounds apply the recovery ramp in play and keep legacy Delay replays readable", () => {
+  const state = match([], [false]);
+  state.round = 4;
+  state.refill = 1;
+  state.players[1].hand = [];
+  const roll = (slots) => slots === 10 ? 0 : slots - 1;
+  assert.equal(act(state, state.players[0], "Route", "one", roll), true);
+  assert.equal(state.round, 5);
+  assert.ok(state.players.every((player) => player.hand.includes("Unstable Battery")));
+
+  const old = match(["Shield"], [false, true]);
+  old.players[1].hp = 1;
+  old.difficulty = "Easy";
+  beginHistory(old, 10);
+  assert.equal(play(old, "Shield"), true);
+  old.history.events[1].item = "Delay";
+  assert.equal(play(old, "Route"), true);
+  assert.equal(validHistory(old.history), true);
+  assert.ok(buildReplay(old.history).frames.some((frame) => frame.event?.item === "Delay"));
+  const current = match([], [false, true]);
+  const view = guestView(current);
+  assert.throws(() => readView({ ...view, hand: ["Delay"] }));
 });

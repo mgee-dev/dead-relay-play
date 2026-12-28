@@ -1,6 +1,10 @@
-import { batteryRefillEvery, refillWeights } from "./game.js?v=mastery1";
-import { help, itemRarity } from "./turn.js?v=item-rarity2";
-import { canChain } from "./rules.js?v=item-engine";
+import {
+  batteryRefillEvery,
+  recoveryRefill,
+  refillWeights,
+} from "./game.js?v=recovery-refills";
+import { help, itemRarity } from "./turn.js?v=recovery-refills";
+import { canChain } from "./rules.js?v=recovery-refills";
 
 const notes = {
   Spyglass: [
@@ -63,11 +67,6 @@ const notes = {
     "Reveals composition in the window. Spyglass can refine the head.",
     "Two Surges in the next three give that window a two-in-three head estimate.",
   ],
-  Delay: [
-    "At least two pulses. Before Inverter or Amplifier.",
-    "Rotates an unwanted head without consuming it. The private evidence moves with the positions.",
-    "With one confirmed Surge among two Clears, move that Surge to the tail and route the new head.",
-  ],
 };
 
 const after = (first) => ({
@@ -97,6 +96,13 @@ export const itemReference = Object.keys(help).map((name) => {
     ),
   };
 });
+const healingOdds = (round) => {
+  const { repairWeight, batteryEvery } = recoveryRefill(round);
+  const baseTotal = Object.values(refillWeights).reduce((sum, n) => sum + n, 0);
+  const total = baseTotal - refillWeights["Repair Pack"] + repairWeight;
+  const pack = ((100 * (1 - 1 / batteryEvery) * repairWeight) / total).toFixed(1);
+  return pack + "% Repair Pack and " + (100 / batteryEvery).toFixed(1) + "% Battery";
+};
 export const refillExplanation =
   "These rates describe a refill where every item is eligible and inventory weights are equal. " +
   "Eligible Battery rolls independently at 1 in " +
@@ -104,4 +110,8 @@ export const refillExplanation =
   ". Other items use the remaining weighted pool. " +
   "An eligible held item gets one share of its base weight, a recently dealt absent item gets two, and other items get three. " +
   "A refill avoids repeats within the draw and a third copy in hand. Battery cannot be drawn while held, and one-power grids skip both repair modules. " +
-  "Opening hands and authored campaign kits use their own pools.";
+  "In ordinary matches, rounds 3–4 start from " +
+  healingOdds(3) +
+  ", and rounds 5+ from " +
+  healingOdds(5) +
+  " before inventory adjustments. Opening hands and authored campaign kits use their own pools.";

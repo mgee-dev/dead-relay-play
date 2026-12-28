@@ -4,8 +4,8 @@ import {
   forecastStart,
   forecastStep,
   forecastResult,
-} from "./decision-forecast.js?v=mastery-math";
-import { itemOutcomes } from "./ai/actions.js?v=item-engine";
+} from "./decision-forecast.js?v=recovery-refills";
+import { itemOutcomes } from "./ai/actions.js?v=recovery-refills";
 
 export const surgeRisk = (view) => {
   const raw = privateChance(view);

@@ -2,6 +2,8 @@ import { queueCapacity, spectrumOutcomes } from "./intel.js?v=item-engine";
 
 const jamPairs = ["Inverter", "Shield", "Repair Pack", "Unstable Battery"];
 export function canChain(r, peek, action) {
+  // Archived decision reviews can still explain the retired module.
+  if (action === "Delay" && !r.includeRetired) return false;
   const used = r.used;
   if (used.length >= (r.itemLimit ?? 3) || used.includes(action)) return false;
   // Check the whole turn so an intervening item cannot bypass a restriction.

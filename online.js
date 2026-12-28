@@ -1,6 +1,6 @@
 import { parseClues, queueCapacity } from "./intel.js?v=item-engine";
 import { environmentId, validEnvironment } from "./environments.js?v=env1";
-import { relayRoom } from "./relay.js?v=online2-review";
+import { relayRoom } from "./relay.js?v=recovery-refills";
 import { historyItems as items } from "./match-history.js?v=item-engine";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -58,7 +58,7 @@ function list(arr) {
   check(
     Array.isArray(arr) &&
       arr.length <= items.length &&
-      arr.every((x) => items.includes(x)),
+      arr.every((x) => x !== "Delay" && items.includes(x)),
   );
   return arr;
 }
@@ -103,7 +103,7 @@ export function readView(v) {
       }))
     : null;
   if (e) check(ids.includes(e.grid) && typeof e.surge === "boolean");
-  if (item) check(items.includes(item.name) && names.includes(item.actor));
+  if (item) check(item.name !== "Delay" && items.includes(item.name) && names.includes(item.actor));
   const total = number(v.total, queueCapacity);
   const bad = number(v.bad, total);
   const ownTurn = v.phase === "play" && v.turn === "two";

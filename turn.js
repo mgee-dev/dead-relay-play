@@ -1,4 +1,4 @@
-import { allowsItem, canChain } from "./rules.js?v=item-engine";
+import { allowsItem, canChain } from "./rules.js?v=recovery-refills";
 import {
   clueText,
   privateChance,
@@ -49,10 +49,6 @@ const items = {
     "Privately count Clear and Surge in the next three. Their order stays hidden.",
     "M3 7h18v10H3zM7 10v4m5-4v4m5-4v4",
   ],
-  Delay: [
-    "Move the next pulse to the back. Requires 2+ pulses.",
-    "M20 10a8 8 0 1 0-1 7m1-13v6h-6M12 8v5l3 2",
-  ],
   Steal: [
     "Take a random item from a rival. You can use it this turn if eligible.",
     "M9 3h12v14h-5 M3 7h12v14H3z M6 14h6m-3-3v6",
@@ -67,7 +63,6 @@ export const itemRarity = Object.freeze({
   "Unstable Battery": "Rare",
   Spectrum: "Uncommon",
   Equilibrium: "Rare",
-  Delay: "Rare",
   Generator: "Epic",
 });
 

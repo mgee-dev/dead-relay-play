@@ -1,10 +1,6 @@
-import {
-  consumeClues,
-  rotateClues,
-  spectrumMask,
-} from "./intel.js?v=item-engine";
-import { allowsItem, canChain } from "./rules.js?v=item-engine";
-import { decide, observe } from "./ai/evaluate.js?v=item-review";
+import { consumeClues, spectrumMask } from "./intel.js?v=item-engine";
+import { allowsItem, canChain } from "./rules.js?v=recovery-refills";
+import { decide, observe } from "./ai/evaluate.js?v=recovery-refills";
 import { captureAction, historyItems } from "./match-history.js?v=item-engine";
 function rand(n) {
   const bound = 2 ** 32 - (2 ** 32 % n);
@@ -34,13 +30,18 @@ export const refillWeights = Object.freeze({
   Steal: 10,
   Shield: 8,
   Amplifier: 11,
-  "Repair Pack": 11,
+  "Repair Pack": 14,
   Equilibrium: 4,
   Generator: 2,
   Spectrum: 5,
-  Delay: 3,
 });
 export const batteryRefillEvery = 20;
+export function recoveryRefill(round) {
+  const base = refillWeights["Repair Pack"];
+  if (round >= 5) return { repairWeight: 2 * base, batteryEvery: 10 };
+  if (round >= 3) return { repairWeight: 1.5 * base, batteryEvery: 15 };
+  return { repairWeight: base, batteryEvery: batteryRefillEvery };
+}
 function drawItem(
   random = rand,
   held = [],
@@ -48,9 +49,16 @@ function drawItem(
   added = [],
   max = Infinity,
   weights = refillWeights,
+  round = 2,
 ) {
   const battery = "Unstable Battery";
-  if (max > 1 && !held.includes(battery) && random(batteryRefillEvery) === 0) return battery;
+  const recovery = weights === refillWeights ? recoveryRefill(round) : null;
+  if (
+    max > 1 &&
+    !held.includes(battery) &&
+    random(recovery?.batteryEvery ?? batteryRefillEvery) === 0
+  )
+    return battery;
   // Each refill is distinct. A carried item can still get a second copy.
   const choices = Object.entries(weights).flatMap(([item, share]) => {
     if (
@@ -60,7 +68,9 @@ function drawItem(
     )
       return [];
     const weight = held.includes(item) ? 1 : recent.includes(item) ? 2 : 3;
-    return Array(weight * share).fill(item);
+    const tickets =
+      item === "Repair Pack" && recovery ? recovery.repairWeight : share;
+    return Array(weight * tickets).fill(item);
   });
   return choices[random(choices.length)];
 }
@@ -182,6 +192,7 @@ function deal(r, random = rand, recentOpenings = openings, hands) {
           added,
           r.max,
           r.campaign ? classicWeights : refillWeights,
+          r.round,
         );
         p.hand.push(item);
         added.push(item);
@@ -329,15 +340,6 @@ function applyAction(r, p, action, target, random) {
         clearIntel(r);
         break;
       }
-      case "Delay":
-        p.clues = rotateClues({
-          total: r.pulses.length,
-          peek: p.peek,
-          clues: p.clues,
-        });
-        p.peek = null;
-        r.pulses.unshift(r.pulses.pop());
-        break;
       case "Discard":
         break;
       case "Jammer":
