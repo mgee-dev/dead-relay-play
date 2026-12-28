@@ -1,5 +1,10 @@
 import { privateChance } from "./intel.js?v=item-engine";
-import { itemChoices } from "./rules.js?v=item-engine";
+import {
+  forecastChoices,
+  forecastStart,
+  forecastStep,
+  forecastResult,
+} from "./decision-forecast.js?v=mastery-math";
 import { itemOutcomes } from "./ai/actions.js?v=item-engine";
 
 export const surgeRisk = (view) => {
@@ -7,8 +12,7 @@ export const surgeRisk = (view) => {
   return view.inverted ? 1 - raw : raw;
 };
 
-export function routeMetrics(view, self) {
-  const risk = surgeRisk(view);
+export function routeMetrics(view, self, risk = surgeRisk(view)) {
   const shield = self ? view.shield : view.rivalShield;
   const power = self ? view.hp : view.rivalHp;
   const loss = shield ? 0 : Math.min(power, view.mult);
@@ -23,35 +27,25 @@ export function routeMetrics(view, self) {
   };
 }
 
-const modules = (view) =>
-  itemChoices({ ...view, itemLimit: view.itemLimit ?? Infinity });
-const pressure = (view) => routeMetrics(view, false).loss;
 const weighted = (outcomes, value) =>
   outcomes.reduce((sum, { next, weight }) => sum + weight * value(next), 0);
 
-// These comparisons assume routing to the rival after the listed modules.
-// They measure immediate expected power and deliberately omit future play.
-function pressureAlternatives(view, legal) {
-  const baseline = pressure(view);
+// Alternatives are fixed sequences that end with a route to the rival if
+// play continues. Compare immediate pressure without assigning strategy scores.
+function pressureAlternatives(view, legal, evidence, baseline) {
+  if (!legal.length) return [];
+  const start = forecastStart(view, evidence);
   const options = [];
   for (const name of legal) {
-    const branches = itemOutcomes(view, name);
-    const immediate = weighted(branches, pressure);
+    const branches = forecastStep(start, name);
+    const immediate = forecastResult(branches, view.hp).loss;
     if (immediate > baseline + 0.000001)
       options.push({ items: [name], gain: immediate - baseline });
     for (const follow of new Set(view.hand)) {
-      if (
-        follow === name ||
-        !branches.every(
-          ({ next }) => next.hp > 0 && modules(next).includes(follow),
-        )
-      )
-        continue;
-      const combined = weighted(branches, (next) =>
-        weighted(itemOutcomes(next, follow), pressure),
-      );
-      // Count a pair only when the second item improves the first. Sorting
-      // never treats it as an overall ranking of full-turn strategies.
+      if (follow === name) continue;
+      const sequence = forecastStep(branches, follow);
+      if (!sequence) continue;
+      const combined = forecastResult(sequence, view.hp).loss;
       if (combined > Math.max(immediate, baseline) + 0.000001)
         options.push({ items: [name, follow], gain: combined - baseline });
     }
@@ -61,12 +55,46 @@ function pressureAlternatives(view, legal) {
     .slice(0, 2);
 }
 
-export function analyzeDecision(note, event) {
+// Carry a recorded pre-inversion scan over later actions in the same
+// turn. Missing evidence or an intervening queue change ends that inference.
+export function inverterObservation(events, notes, index) {
+  const event = events[index],
+    note = notes[index];
+  if (!event || !note?.inverted) return null;
+  for (let i = index - 1; i >= 0; i--) {
+    const before = events[i];
+    if (
+      before.actor !== event.actor ||
+      before.round !== event.round ||
+      before.turn !== event.turn ||
+      before.kind !== "item"
+    )
+      return null;
+    if (before.item === "Inverter") {
+      const origin = notes[i];
+      return origin &&
+        !origin.inverted &&
+        origin.total === note.total &&
+        origin.surges === note.surges &&
+        (origin.peek != null || origin.clues.length)
+        ? origin
+        : null;
+    }
+    if (["Delay", "Discard", "Generator", "Equilibrium"].includes(before.item))
+      return null;
+  }
+  return null;
+}
+
+export function analyzeDecision(note, event, remembered) {
   if (!note || !["item", "pulse"].includes(event?.kind)) return null;
-  const risk = surgeRisk(note);
-  const local = routeMetrics(note, true);
-  const rival = routeMetrics(note, false);
-  const legal = modules(note);
+  const evidence = remembered
+    ? { ...note, peek: remembered.peek, clues: remembered.clues }
+    : note;
+  const risk = surgeRisk(evidence);
+  const local = routeMetrics(note, true, risk);
+  const rival = routeMetrics(note, false, risk);
+  const legal = forecastChoices(note);
   const observations = [];
   if (event.kind === "pulse") {
     const self = event.target === event.actor;
@@ -133,7 +161,7 @@ export function analyzeDecision(note, event) {
       case "Delay":
         if (note.peek == null && !note.clues.length)
           observations.push(
-            "With no recorded scan, rotation leaves the public mix and next-pulse odds unchanged.",
+            "With no recorded scan, rotation leaves the public mix and this observation’s next-pulse estimate unchanged.",
           );
         break;
       case "Jammer":
@@ -155,7 +183,12 @@ export function analyzeDecision(note, event) {
         );
     }
   }
-  const alternatives = pressureAlternatives(note, legal).filter(
+  const alternatives = pressureAlternatives(
+    note,
+    legal,
+    evidence,
+    rival.loss,
+  ).filter(
     ({ items }) =>
       event.kind !== "item" || items.length > 1 || items[0] !== event.item,
   );

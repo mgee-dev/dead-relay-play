@@ -1,10 +1,11 @@
 import {
   analyzeDecision,
   compact,
+  inverterObservation,
   percent,
   publicRisk,
   turningPoints,
-} from "./decision-analysis.js?v=mastery1";
+} from "./decision-analysis.js?v=mastery-math";
 import { missionById } from "./campaign-data.js?v=campaign1";
 import { environmentId } from "./environments.js?v=env1";
 import { replayRound } from "./round-cues.js?v=env1";
@@ -208,7 +209,14 @@ export function mountReplay(
     let assessment;
     if (perspective === record.perspective && notes[index - 1]) {
       if (!evaluations.has(index))
-        evaluations.set(index, analyzeDecision(notes[index - 1], frame.event));
+        evaluations.set(
+          index,
+          analyzeDecision(
+            notes[index - 1],
+            frame.event,
+            inverterObservation(record.events, notes, index - 1),
+          ),
+        );
       assessment = evaluations.get(index);
     }
     if (assessment) {

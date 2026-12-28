@@ -46,6 +46,15 @@ function benchmark(fn) {
 }
 const capture = benchmark(() => observeDecision(view));
 const replayAnalysis = benchmark(() => analyzeDecision(sample, action));
+const generatorSample = observeDecision({
+  ...view,
+  total: 8,
+  bad: 4,
+  hand: ["Generator", "Delay", "Spectrum", "Amplifier"],
+});
+const generatorReview = benchmark(() =>
+  analyzeDecision(generatorSample, action),
+);
 let saved;
 const notebook = decisionNotebook({
   getItem: (key) => (key === decisionsKey ? saved : null),
@@ -66,6 +75,7 @@ console.log(
       runs,
       capture,
       replayAnalysis,
+      generatorReview,
       sampleNoteCharacters: JSON.stringify(sample).length,
       firstMatchUtf16Bytes: bytesPerMatch[0],
       finalUtf16Bytes: bytesPerMatch.at(-1),

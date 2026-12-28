@@ -1,5 +1,7 @@
+import { forecastSequence } from "./decision-forecast.js";
 import {
   analyzeDecision,
+  inverterObservation,
   routeMetrics,
   surgeRisk,
   turningPoints,
@@ -316,4 +318,235 @@ test("turning points and before/after frames require no private decision notes",
   assert.match(turningPoints(replay.frames).get(4), /Heavy Surge/);
   assert.deepEqual(replay.frames[3].power, [3, 3]);
   assert.deepEqual(replay.frames[4].power, [3, 1]);
+});
+
+const closeTo = (actual, expected) =>
+  assert.ok(Math.abs(actual - expected) < 1e-12, actual + " != " + expected);
+function foresight(patch = {}) {
+  return observeDecision({
+    ...testView,
+    total: 4,
+    bad: 3,
+    clues: [],
+    peek: false,
+    hand: ["Inverter", "Amplifier"],
+    ...patch,
+  });
+}
+
+test("Inverter preserves a known Clear for Amplifier without using it for eligibility", () => {
+  const note = foresight();
+  const viewBefore = structuredClone(note);
+  const event = { kind: "pulse", actor: 0, target: 1, surge: false, loss: 0 };
+  assert.deepEqual(forecastSequence(note, ["Inverter", "Amplifier"]), {
+    loss: 2,
+    shutdown: 0,
+    selfShutdown: 0,
+    selfPowerChange: 0,
+  });
+  assert.equal(forecastSequence(note, ["Inverter"]).loss, 1);
+  assert.equal(forecastSequence(note, ["Amplifier"]), null);
+  assert.deepEqual(analyzeDecision(note, event).alternatives[0], {
+    items: ["Inverter", "Amplifier"],
+    gain: 2,
+  });
+  assert.deepEqual(
+    analyzeDecision(note, event),
+    analyzeDecision(note, { ...event, surge: true, loss: 2 }),
+  );
+  assert.deepEqual(note, viewBefore);
+});
+
+test("inversion preserves known Surge and conditional Spectrum evidence", () => {
+  const surge = foresight({ peek: true });
+  assert.equal(forecastSequence(surge, ["Inverter"]).loss, 0);
+  assert.equal(forecastSequence(surge, ["Inverter", "Amplifier"]).loss, 0);
+
+  const spectrum = foresight({
+    total: 5,
+    bad: 3,
+    peek: null,
+    clues: [[7, 2]],
+    hand: ["Spectrum", "Inverter", "Amplifier"],
+  });
+  closeTo(forecastSequence(spectrum, ["Inverter"]).loss, 1 / 3);
+  closeTo(forecastSequence(spectrum, ["Inverter", "Amplifier"]).loss, 2 / 3);
+  assert.equal(forecastSequence(spectrum, ["Inverter", "Spectrum"]), null);
+  assert.equal(forecastSequence(spectrum, ["Spectrum"]), null); // Same count is already displayed.
+  const scannedDuringSequence = foresight({
+    total: 5,
+    bad: 3,
+    peek: null,
+    hand: ["Spectrum", "Inverter", "Amplifier"],
+  });
+  closeTo(
+    forecastSequence(scannedDuringSequence, [
+      "Spectrum",
+      "Inverter",
+      "Amplifier",
+    ]).loss,
+    4 / 5,
+  );
+});
+
+test("Delay rotates evidence and Discard conditions on both the removed and replacement pulses", () => {
+  const known = foresight({ hand: ["Delay", "Discard", "Amplifier"] });
+  assert.equal(forecastSequence(known, ["Delay", "Amplifier"]).loss, 2);
+  assert.equal(forecastSequence(known, ["Discard", "Amplifier"]).loss, 2);
+
+  const unknown = foresight({
+    total: 3,
+    bad: 2,
+    peek: null,
+    hand: ["Spyglass", "Delay", "Amplifier"],
+  });
+  closeTo(
+    forecastSequence(unknown, ["Spyglass", "Delay", "Amplifier"]).loss,
+    4 / 3,
+  );
+  assert.equal(forecastSequence(unknown, ["Amplifier", "Delay"]), null);
+
+  const window = foresight({
+    total: 5,
+    bad: 3,
+    peek: null,
+    clues: [[7, 2]],
+    hand: ["Discard", "Inverter", "Amplifier"],
+  });
+  closeTo(forecastSequence(window, ["Discard"]).loss, 2 / 3);
+  assert.equal(forecastSequence(window, ["Discard", "Amplifier"]), null); // Confirmed Clear branches block it.
+  closeTo(
+    forecastSequence(window, ["Discard", "Inverter", "Amplifier"]).loss,
+    2 / 3,
+  );
+});
+
+test("Generator retains residual order evidence and Equilibrium replaces it", () => {
+  const view = foresight({
+    hand: ["Generator", "Delay", "Amplifier", "Equilibrium"],
+  });
+  closeTo(forecastSequence(view, ["Generator", "Amplifier"]).loss, 1 / 3);
+  closeTo(
+    forecastSequence(view, ["Generator", "Delay", "Amplifier"]).loss,
+    17 / 15,
+  );
+  assert.equal(forecastSequence(view, ["Equilibrium", "Amplifier"]).loss, 1);
+  closeTo(
+    forecastSequence(view, ["Generator", "Equilibrium", "Amplifier"]).loss,
+    1,
+  );
+  const invertedAfterRead = foresight({
+    hand: ["Generator", "Spectrum", "Inverter"],
+  });
+  closeTo(
+    forecastSequence(invertedAfterRead, ["Generator", "Spectrum", "Inverter"])
+      .loss,
+    5 / 6,
+  );
+  const odd = foresight({
+    total: 5,
+    bad: 3,
+    hand: ["Equilibrium", "Amplifier"],
+  });
+  closeTo(forecastSequence(odd, ["Equilibrium", "Amplifier"]).loss, 1);
+  const capacity = foresight({ total: 9, hand: ["Generator", "Amplifier"] });
+  assert.equal(forecastSequence(capacity, ["Generator"]), null);
+});
+
+test("multi-item expected losses account for terminal branches, power caps and Shield", () => {
+  const note = foresight({
+    peek: true,
+    hand: ["Unstable Battery", "Amplifier"],
+  });
+  const onePower = { ...note, hp: 1 };
+  const forecast = forecastSequence(onePower, [
+    "Unstable Battery",
+    "Amplifier",
+  ]);
+  closeTo(forecast.loss, 4 / 3);
+  closeTo(forecast.selfShutdown, 1 / 3);
+  closeTo(forecast.selfPowerChange, 1);
+  const weakRival = forecastSequence({ ...onePower, rivalHp: 1 }, [
+    "Unstable Battery",
+    "Amplifier",
+  ]);
+  closeTo(weakRival.loss, 2 / 3);
+  closeTo(weakRival.shutdown, 2 / 3);
+  const shielded = forecastSequence({ ...onePower, rivalShield: true }, [
+    "Unstable Battery",
+    "Amplifier",
+  ]);
+  assert.equal(shielded.loss, 0);
+  assert.equal(shielded.shutdown, 0);
+  assert.equal(
+    forecastSequence({ ...onePower, itemLimit: 1 }, [
+      "Unstable Battery",
+      "Amplifier",
+    ]),
+    null,
+  );
+});
+
+test("hypothetical forecasts cannot depend on hidden queue order or rival scan", () => {
+  const first = foresight({ pulses: [false, true, true, true] });
+  const second = foresight({
+    pulses: [true, true, true, false],
+    players: [
+      testView.players[0],
+      { ...testView.players[1], peek: false, hand: ["Generator"] },
+    ],
+  });
+  assert.deepEqual(first, second);
+  assert.deepEqual(
+    forecastSequence(first, ["Inverter", "Amplifier"]),
+    forecastSequence(second, ["Inverter", "Amplifier"]),
+  );
+});
+
+test("review carries an owned pre-inversion note into later decisions in the same turn", () => {
+  const before = foresight();
+  const after = {
+    ...before,
+    inverted: true,
+    peek: null,
+    clues: [],
+    mult: 2,
+    hand: [],
+    used: ["Inverter", "Amplifier"],
+  };
+  const address = { actor: 0, turn: 3, round: 2 };
+  const events = [
+    { ...address, kind: "item", item: "Inverter" },
+    { ...address, kind: "item", item: "Amplifier" },
+    { ...address, kind: "pulse", target: 1 },
+  ];
+  const notes = { 0: before, 2: after };
+  assert.equal(analyzeDecision(after, events[2]).rival.loss, 0.5);
+  const remembered = inverterObservation(events, notes, 2);
+  assert.equal(analyzeDecision(after, events[2], remembered).rival.loss, 2);
+  assert.equal(inverterObservation(events, { 2: after }, 2), null);
+  assert.equal(
+    inverterObservation(
+      [events[0], { ...events[1], item: "Delay" }, events[2]],
+      notes,
+      2,
+    ),
+    null,
+  );
+  assert.equal(
+    inverterObservation(
+      [events[0], events[1], { ...events[2], actor: 1 }],
+      notes,
+      2,
+    ),
+    null,
+  );
+  assert.equal(
+    inverterObservation(
+      [events[0], events[1], { ...events[2], turn: 4 }],
+      notes,
+      2,
+    ),
+    null,
+  );
 });

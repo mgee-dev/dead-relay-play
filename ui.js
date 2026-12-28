@@ -1484,7 +1484,7 @@ async function openReplay(record, analysis = false) {
     return;
   const origin = main.firstElementChild;
   let mountReplay;
-  try { ({ mountReplay } = await import("./replay-view.js?v=mastery1")); }
+  try { ({ mountReplay } = await import("./replay-view.js?v=mastery-math")); }
   catch { toast("Replay could not load. Try again."); return; }
   if (replay || main.firstElementChild !== origin || (match && match.phase !== "end")) return;
   const fromResult = !!main.querySelector(".match-result");
