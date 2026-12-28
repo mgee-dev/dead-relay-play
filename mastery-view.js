@@ -70,13 +70,15 @@ export function masteryMarkup(tab, category, store, btn) {
     ["progress", "Progress"],
   ];
   const tabButtons = tabs
-    .map(([id, label]) =>
-      btn("mastery-tab", label, id === tab ? "hot" : "", id),
-    )
+    .map(([id, label]) => {
+      const html = btn("mastery-tab", label, id === tab ? "hot" : "", id);
+      return id === tab
+        ? html.replace("<button ", '<button aria-current="page" ')
+        : html;
+    })
     .join("");
   let body;
   if (tab === "challenges") {
-    const current = categories.find(([key]) => key === category);
     body =
       '<label class="mastery-filter">Challenge category<select id="mastery-category">' +
       categories
@@ -91,9 +93,7 @@ export function masteryMarkup(tab, category, store, btn) {
             "</option>",
         )
         .join("") +
-      "</select></label><h3>" +
-      current[1] +
-      '</h3><ul class="mastery-list">' +
+      '</select></label><ul class="mastery-list">' +
       challenges
         .filter((challenge) => challenge.category === category)
         .map(

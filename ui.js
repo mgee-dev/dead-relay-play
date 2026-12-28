@@ -37,7 +37,7 @@ import {
   validTicket,
 } from "./online-session.js?v=online2-review";
 import { createMotion } from "./motion.js?v=env1-shutters";
-import { mountReplay } from "./replay-view.js?v=item-engine";
+import { decisionNotebook, observeDecision, validateObservation } from "./decision-notes.js?v=mastery1";
 import { itemVisual } from "./item-visual.js?v=item-engine";
 import { receivedItem } from "./item-cues.js?v=item-engine";
 import { start, act, bot } from "./game.js?v=mastery1";
@@ -67,6 +67,7 @@ try {
 }
 let lifetime = loadLifetime(statsStorage);
 const histories = historyStore(statsStorage);
+const decisions = decisionNotebook(statsStorage);
 const campaign = campaignStore(statsStorage);
 let campaignChapter, campaignView;
 let masteryUI, masterySave, practice, masteryTab = "challenges", masteryCategory = "probability";
@@ -82,6 +83,7 @@ let statsSaved = !!statsStorage;
 
 function recordCompletion(r) {
   if (r?.phase !== "end" || r.mastery) return;
+  if (!r.shared) decisions.finish(r.matchId, link && !link.host ? 1 : 0);
   if (r.history && r.matchId !== lastSavedMatch) {
     lastSavedMatch = r.matchId;
     histories.add(r.history);
@@ -382,6 +384,7 @@ let revision = 0,
   guestSnapshot,
   remoteAck,
   guestMove,
+  guestAudit,
   historyFlow,
   historyCache,
   rematchId,
@@ -555,7 +558,7 @@ function checkpointRoom() {
     ? { ...match, item: null, effect: null }
     : guestSnapshot;
   if (snapshot)
-    onlineSave.match(binding, { revision, snapshot, remoteAck, guestMove });
+    onlineSave.match(binding, { revision, snapshot, remoteAck, guestMove, guestAudit });
 }
 function onlineMenu() {
   popup(
@@ -600,6 +603,7 @@ function disconnect() {
     guestSnapshot =
     remoteAck =
     guestMove =
+    guestAudit =
     historyFlow =
     historyCache =
       null;
@@ -641,6 +645,7 @@ function resumeRoom() {
   revision = saved.app.revision;
   remoteAck = validAck(saved.app.remoteAck) ? saved.app.remoteAck : null;
   guestMove = validMove(saved.app.guestMove) ? saved.app.guestMove : null;
+  guestAudit = guestMove ? validateObservation(saved.app.guestAudit) : null;
   pending = !!guestMove;
   game = null;
   connectRoom(null, saved.relay);
@@ -842,6 +847,8 @@ function connectRoom(code, recovery) {
               msg.ack,
             );
             if (disposition && disposition !== "pending") {
+              if (disposition === "committed" && guestMove.matchId === next.matchId)
+                decisions.record(guestMove.matchId, msg.ack.eventIndex, guestAudit);
               if (disposition === "rejected")
                 toast(
                   "The host could not apply that action. The match is up to date.",
@@ -850,7 +857,7 @@ function connectRoom(code, recovery) {
                 toast(
                   "The match advanced before your action could be confirmed.",
                 );
-              guestMove = null;
+              guestMove = guestAudit = null;
               moveSentAt = 0;
             }
             pending = !!guestMove;
@@ -902,6 +909,7 @@ function connectRoom(code, recovery) {
         }
         if (msg.type === "move" && session.host) {
           return enqueue(() => {
+            const eventIndex = match?.history?.events.length;
             const result = applyGuestMove(
               match,
               revision,
@@ -914,7 +922,9 @@ function connectRoom(code, recovery) {
               remoteAck = result;
               return publishState({ sync: true });
             }
-            remoteAck = result;
+            // The log ordinal is public after completion. It identifies the
+            // guest decision without transmitting the guest’s evidence.
+            remoteAck = { ...result, eventIndex };
             revision++;
             publishState({ history: true });
             return resolveTurn();
@@ -1094,17 +1104,24 @@ function menu() {
 }
 
 function masteryPage() {
+  modal.close();
   if (match?.mastery) {
     practice = match = game = null;
     apply();
   }
-  main.innerHTML = masteryUI.masteryMarkup(masteryTab, masteryCategory, masterySave, btn);
+  main.innerHTML = masteryUI.masteryMarkup(
+    masteryTab,
+    masteryCategory,
+    masterySave,
+    btn,
+  );
   const select = $("#mastery-category");
-  if (select) select.onchange = () => {
-    masteryCategory = select.value;
-    masteryPage();
-    $("#mastery-category")?.focus();
-  };
+  if (select)
+    select.onchange = () => {
+      masteryCategory = select.value;
+      masteryPage();
+      $("#mastery-category")?.focus();
+    };
   focusPanel();
 }
 
@@ -1117,8 +1134,12 @@ function masteryResult(exercise, result) {
 async function masteryAction(op, id) {
   if (!masteryUI) {
     const origin = main.firstElementChild;
-    try { masteryUI = await import("./mastery-view.js?v=mastery1"); }
-    catch { toast("The training terminal could not load. Try again."); return; }
+    try {
+      masteryUI = await import("./mastery-view.js?v=mastery1");
+    } catch {
+      toast("The training terminal could not load. Try again.");
+      return;
+    }
     masterySave ??= masteryUI.masteryStore(statsStorage);
     if (origin !== main.firstElementChild) return;
   }
@@ -1130,8 +1151,10 @@ async function masteryAction(op, id) {
   if (op === "mastery-export")
     return downloadJson("dead-relay-mastery.json", masterySave.progress);
   if (op === "mastery-import") {
-    popup("Import Mastery progress",
-      '<label>Mastery JSON <input type="file" accept=".json,application/json"></label><p id="mastery-import-status" role="status"></p>');
+    popup(
+      "Import Mastery progress",
+      '<label>Mastery JSON <input type="file" accept=".json,application/json"></label><p id="mastery-import-status" role="status"></p>',
+    );
     const picker = modal.querySelector("input");
     picker.onchange = async () => {
       const file = picker.files[0];
@@ -1144,13 +1167,18 @@ async function masteryAction(op, id) {
         modal.close();
         masteryPage();
       } catch {
-        $("#mastery-import-status").textContent = "This file is not a valid Mastery save.";
+        $("#mastery-import-status").textContent =
+          "This file is not a valid Mastery save.";
       }
     };
     return;
   }
   if (op === "mastery-reset") {
-    if (confirm("Reset all challenge stars and tutorial completions on this device?")) {
+    if (
+      confirm(
+        "Reset all challenge stars and tutorial completions on this device?",
+      )
+    ) {
       masterySave.reset();
       masteryPage();
     }
@@ -1161,8 +1189,16 @@ async function masteryAction(op, id) {
   masteryTab = exercise.tutorial ? "tutorial" : "challenges";
   if (exercise.category) masteryCategory = exercise.category;
   if (op === "mastery-briefing") {
-    popup(exercise.title, "<p>" + exercise.prompt + "</p><ul>" +
-      exercise.score.map((goal) => "<li>" + masteryUI.goalName(goal) + "</li>").join("") + "</ul>");
+    popup(
+      exercise.title,
+      "<p>" +
+        exercise.prompt +
+        "</p><ul>" +
+        exercise.score
+          .map((goal) => "<li>" + masteryUI.goalName(goal) + "</li>")
+          .join("") +
+        "</ul>",
+    );
     return;
   }
   if (op === "mastery-start") {
@@ -1179,15 +1215,16 @@ async function masteryAction(op, id) {
   }
   main.innerHTML = masteryUI.exerciseMarkup(exercise, btn);
   const form = $("#mastery-quiz");
-  if (form) form.onsubmit = (event) => {
-    event.preventDefault();
-    const fields = new FormData(form);
-    const answers = exercise.questions.map((_, i) => {
-      const answer = fields.get("q" + i);
-      return answer === null ? undefined : Number(answer);
-    });
-    masteryResult(exercise, masteryUI.quizResult(exercise, answers));
-  };
+  if (form)
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const fields = new FormData(form);
+      const answers = exercise.questions.map((_, i) => {
+        const answer = fields.get("q" + i);
+        return answer === null ? undefined : Number(answer);
+      });
+      masteryResult(exercise, masteryUI.quizResult(exercise, answers));
+    };
   focusPanel();
 }
 
@@ -1420,8 +1457,10 @@ function refreshMatchLogButton(id) {
     button?.dataset.id === id
   ) {
     button.disabled = false;
-    const watch = main.querySelector('[data-op="watch-replay"]');
-    if (watch?.dataset.id === id) watch.disabled = false;
+    for (const op of ["watch-replay", "review-decisions"]) {
+      const action = main.querySelector('[data-op="' + op + '"]');
+      if (action?.dataset.id === id) action.disabled = false;
+    }
     main.querySelector(".log-transfer")?.remove();
   }
 }
@@ -1440,9 +1479,14 @@ function stopReplay() {
   replay = null;
   presentScene(game);
 }
-function openReplay(record) {
+async function openReplay(record, analysis = false) {
   if (replay || (match && match.phase !== "end") || !record.events.length)
     return;
+  const origin = main.firstElementChild;
+  let mountReplay;
+  try { ({ mountReplay } = await import("./replay-view.js?v=mastery1")); }
+  catch { toast("Replay could not load. Try again."); return; }
+  if (replay || main.firstElementChild !== origin || (match && match.phase !== "end")) return;
   const fromResult = !!main.querySelector(".match-result");
   const fromLog = modal.open && !!modal.querySelector(".completed-log");
   modal.close();
@@ -1452,6 +1496,8 @@ function openReplay(record) {
     options: o,
     scene: () => scene,
     showScene: presentScene,
+    notes: decisions.forRecord(record),
+    analysis,
     error: () =>
       toast("Replay paused. You can still seek through recorded events."),
     exit(index) {
@@ -2030,6 +2076,14 @@ function scheduleBot(r) {
     }, 1150);
   }
 }
+function localAction(state, player, action, target) {
+  const index = state.history?.events.length;
+  const note = !state.shared && observeDecision(matchView(state));
+  const accepted = act(state, player, action, target);
+  if (accepted && note) decisions.record(state.matchId, index, note);
+  return accepted;
+}
+
 function play(value, target) {
   if (match?.mastery) {
     if (practice && masteryUI.labAction(practice, value, target)) return resolveTurn();
@@ -2041,6 +2095,7 @@ function play(value, target) {
     if (!link.host) {
       pending = true;
       guestMove = moveCommand(game.matchId, revision, value, target ?? "one");
+      guestAudit = observeDecision(game);
       checkpointRoom();
       showConnection();
       dispatchGuestMove();
@@ -2051,7 +2106,7 @@ function play(value, target) {
     enqueue(async () => {
       try {
         if (!connected()) return;
-        if (act(match, match.players[0], value, target)) {
+        if (localAction(match, match.players[0], value, target)) {
           revision++;
           publishState({ history: true });
           await resolveTurn();
@@ -2065,7 +2120,7 @@ function play(value, target) {
   }
   if (!match || match.covered || active().ai) return;
   const p = active();
-  if (!act(match, p, value, target)) return toast("Choose another action.");
+  if (!localAction(match, p, value, target)) return toast("Choose another action.");
   match.covered = match.shared && match.phase === "play" && match.turn !== p.id;
   resolveTurn();
 }
@@ -2233,6 +2288,7 @@ function draw(g) {
           g.matchId ?? "",
           !hasHistory,
         ) +
+        btn("review-decisions", "Review decisions", "log-action", g.matchId ?? "", !hasHistory) +
         btn("leave", "Main menu") +
         "</div>" +
         (!hasHistory
@@ -2271,10 +2327,10 @@ document.onclick = async (e) => {
   }
   if (op === "lifetime") return lifetimePage();
   if (op === "match-history") return openHistory();
-  if (op === "review-match" || op === "watch-replay") {
+  if (op === "review-match" || op === "watch-replay" || op === "review-decisions") {
     const record = histories.list().find((r) => r.id === id);
     if (!record) return;
-    return op === "watch-replay" ? openReplay(record) : openMatchLog(record);
+    return op === "review-match" ? openMatchLog(record) : openReplay(record, op === "review-decisions");
   }
   if (op === "export-history")
     return downloadJson("dead-relay-match-history.json", {
@@ -2291,6 +2347,10 @@ document.onclick = async (e) => {
     )
       return;
     const ok = op === "delete-match" ? histories.remove(id) : histories.clear();
+    if (ok) {
+      if (op === "delete-match") decisions.remove(id);
+      else decisions.clear();
+    }
     if (!ok)
       return toast(
         "Could not delete saved history. Browser storage is unavailable.",
@@ -2447,6 +2507,7 @@ document.onclick = async (e) => {
   if (op === "help")
     return popup(
       "How to play",
+      (!match ? btn("mastery-tab", "Interactive tutorial", "hot", "tutorial") : "") +
       "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. Balanced uses roughly equal counts; Variable favours roughly equal, one-third and two-thirds splits while allowing other mixed compositions. Both types are present at the start. With two pulses, the split is always one of each. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Jammer can pair with one Shield, Inverter, Repair Pack or Unstable Battery in either order. Choose one repair type. Reshape the queue before using Inverter or Amplifier. Equilibrium and Generator clear scans. Delay moves any private clues with the pulse positions. Inverter hides the next result until routing.</p>" +
         Object.entries(help)
           .map(

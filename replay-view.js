@@ -1,3 +1,10 @@
+import {
+  analyzeDecision,
+  compact,
+  percent,
+  publicRisk,
+  turningPoints,
+} from "./decision-analysis.js?v=mastery1";
 import { missionById } from "./campaign-data.js?v=campaign1";
 import { environmentId } from "./environments.js?v=env1";
 import { replayRound } from "./round-cues.js?v=env1";
@@ -46,9 +53,21 @@ function marker(event) {
 export function mountReplay(
   root,
   record,
-  { screen, options, scene, showScene, exit, error },
+  {
+    screen,
+    options,
+    scene,
+    showScene,
+    exit,
+    error,
+    notes = {},
+    analysis = false,
+  },
 ) {
   const track = buildReplay(record);
+  const points = turningPoints(track.frames);
+  const important = [...points.keys()];
+  const evaluations = new Map();
   let perspective = record.perspective ?? 0;
   const mission = missionById.get(record.campaign?.mission);
   root.innerHTML =
@@ -73,6 +92,12 @@ export function mountReplay(
     "</div>" +
     '<div class="replay-readout"><small class="replay-position"></small><strong id="replay-event"></strong><p id="replay-detail"></p>' +
     '<p id="replay-combo" hidden></p></div>' +
+    '<details class="replay-analysis"' +
+    (analysis ? " open" : "") +
+    '> <summary>Decision analysis</summary><div class="row replay-analysis-nav">' +
+    '<button type="button" data-replay="prev-key">Previous turning point</button>' +
+    '<button type="button" data-replay="next-key">Next turning point</button></div>' +
+    '<div id="replay-analysis-body"></div></details>' +
     '<div class="replay-controls" aria-label="Playback controls">' +
     '<button type="button" class="hot replay-play" data-replay="play">Play</button>' +
     '<button type="button" data-replay="restart">Restart</button>' +
@@ -101,7 +126,9 @@ export function mountReplay(
   seatSelect.value = String(perspective);
   speedSelect.value = "1";
   screen.dataset.replay = "true";
+  const analysisPanel = find(".replay-analysis");
   let selected = -1;
+  let frameIndex = 0;
   let frameForScene = track.frames[0];
 
   function tableState() {
@@ -137,10 +164,109 @@ export function mountReplay(
     scene()?.drawItem?.(null);
   }
 
+  function paintAnalysis(index) {
+    if (!analysisPanel.open) return;
+    const body = find("#replay-analysis-body");
+    const frame = track.frames[index];
+    const before = track.frames[Math.max(0, index - 1)];
+    const messages = [];
+    if (points.has(index)) messages.push(["Turning point", points.get(index)]);
+    if (index > 0) {
+      messages.push([
+        "Power before → after",
+        before.power
+          .map((hp, i) => record.players[i] + " " + hp + " → " + frame.power[i])
+          .join(" · "),
+      ]);
+      if (publicRisk(before) != null && publicRisk(frame) != null)
+        messages.push([
+          "Public Surge estimate",
+          percent(publicRisk(before)) + " → " + percent(publicRisk(frame)),
+        ]);
+      if (frame.shields.some((shield, i) => shield !== before.shields[i]))
+        messages.push([
+          "Shield changes",
+          frame.shields
+            .flatMap((shield, i) =>
+              shield === before.shields[i]
+                ? []
+                : [
+                    record.players[i] +
+                      (shield ? " raised Shield" : " lost Shield"),
+                  ],
+            )
+            .join(" · "),
+        ]);
+      if (frame.combo.length > 1)
+        messages.push(["Items in this turn", frame.combo.join(" → ")]);
+      if (frame.actor !== before.actor)
+        messages.push([
+          "Initiative",
+          record.players[before.actor] + " → " + record.players[frame.actor],
+        ]);
+    }
+    let assessment;
+    if (perspective === record.perspective && notes[index - 1]) {
+      if (!evaluations.has(index))
+        evaluations.set(index, analyzeDecision(notes[index - 1], frame.event));
+      assessment = evaluations.get(index);
+    }
+    if (assessment) {
+      messages.push([
+        "Recorded information",
+        percent(assessment.risk) + " Surge chance before this action.",
+      ]);
+      messages.push([
+        "Immediate routing comparison",
+        "Local · " +
+          compact(assessment.local.loss) +
+          " expected power loss, " +
+          percent(assessment.local.retain) +
+          " chance to keep control. Rival · " +
+          compact(assessment.rival.loss) +
+          " expected power loss, " +
+          percent(assessment.rival.retain) +
+          " chance to keep control. Figures use the recorded information.",
+      ]);
+      for (const note of assessment.observations)
+        messages.push(["Decision context", note]);
+      if (assessment.alternatives.length)
+        messages.push([
+          "Planning comparison",
+          assessment.alternatives
+            .map(
+              ({ items, gain }) =>
+                items.join(" → ") +
+                " before a rival route adds " +
+                compact(gain) +
+                " immediate expected power loss",
+            )
+            .join(". ") +
+            ". This comparison omits later turns and the cost of spending those modules.",
+        ]);
+    } else {
+      messages.push([
+        "Analysis availability",
+        perspective !== record.perspective
+          ? "Private evidence is available only from your recorded seat."
+          : "No private evidence was recorded for this step. The replay shows public events and state changes.",
+      ]);
+    }
+    body.replaceChildren();
+    for (const [label, detail] of messages) {
+      const row = document.createElement("p");
+      const name = document.createElement("strong");
+      name.textContent = label;
+      row.append(name, " " + detail);
+      body.append(row);
+    }
+  }
+
   function paint(frame, playback) {
     const { event } = frame;
     const { index, last, playing } = playback;
     frameForScene = frame;
+    frameIndex = index;
     refreshScene();
     for (const [i, seat] of replaySeats(record, frame, perspective).entries()) {
       const grid = seats[i];
@@ -166,8 +292,15 @@ export function mountReplay(
     }
     const [kind, title] = marker(event);
     find(".replay-position").textContent =
-      "Round " + frame.round + " · Turn " + frame.turn +
-      " · " + (frame.total - frame.surges) + " Clear / " + frame.surges + " Surge";
+      "Round " +
+      frame.round +
+      " · Turn " +
+      frame.turn +
+      " · " +
+      (frame.total - frame.surges) +
+      " Clear / " +
+      frame.surges +
+      " Surge";
     const heading = find("#replay-event"),
       detail = find("#replay-detail"),
       combo = find("#replay-combo");
@@ -206,6 +339,13 @@ export function mountReplay(
       frame.round <= track.frames[0].round;
     find('[data-replay="next-round"]').disabled =
       frame.round >= track.frames[last].round;
+    find('[data-replay="prev-key"]').disabled = !important.some(
+      (at) => at < index,
+    );
+    find('[data-replay="next-key"]').disabled = !important.some(
+      (at) => at > index,
+    );
+    paintAnalysis(index);
     if (selected === index) return;
     const hadFocus = list.contains(document.activeElement);
     selected = index;
@@ -225,6 +365,7 @@ export function mountReplay(
           type +
           '">' +
           name +
+          (points.has(at) ? " · Turning point" : "") +
           "</span><small>R" +
           row.round +
           " · T" +
@@ -351,6 +492,14 @@ export function mountReplay(
     next: () => control.step(1),
     "prev-round": () => control.step(-1, true),
     "next-round": () => control.step(1, true),
+    "prev-key": () => {
+      const at = important.filter((point) => point < control.index).at(-1);
+      if (at !== undefined) control.seek(at);
+    },
+    "next-key": () => {
+      const at = important.find((point) => point > control.index);
+      if (at !== undefined) control.seek(at);
+    },
   };
   panel.onclick = (event) => {
     const button = event.target.closest("button");
@@ -366,6 +515,7 @@ export function mountReplay(
       handlers.exit();
     }
   };
+  analysisPanel.ontoggle = () => paintAnalysis(frameIndex);
   scrubber.oninput = () => control.seek(Number(scrubber.value));
   speedSelect.onchange = () => control.setSpeed(Number(speedSelect.value));
   seatSelect.onchange = () => {
