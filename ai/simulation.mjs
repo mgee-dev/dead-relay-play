@@ -84,6 +84,8 @@ export function simulateMatch(
   seed,
   swapped = false,
   scenario,
+  audit,
+  rulesEngine = { start, act },
 ) {
   const seat = swapped ? [1, 0] : [0, 1];
   const random = rng(seed);
@@ -98,7 +100,7 @@ export function simulateMatch(
       { id: "two", name: "B" },
     ],
   };
-  start(match, {
+  rulesEngine.start(match, {
     random,
     recentOpenings: {},
     matchId: "0".repeat(32),
@@ -109,10 +111,15 @@ export function simulateMatch(
     beginHistory(match, 0);
   }
   const first = seat[Number(match.turn === "two")];
+  audit?.start(match, seat);
   const items = [blankItems(), blankItems()];
   const times = [[], []];
   const invalid = [0, 0],
     rejectedProbes = [0, 0];
+  let scored;
+  const inspect = audit && ((scores) => {
+    scored = scores;
+  });
   let actions = 0,
     turns = 0;
   for (; match.phase === "play" && actions < 1000; actions++) {
@@ -121,6 +128,7 @@ export function simulateMatch(
     const [actor, rival] = [match.players[index], match.players[1 - index]];
     const { difficulty, opponent, engine, choose = decide } = competitors[variant];
     Object.assign(match, { difficulty, opponent });
+    const before = audit?.before(match, actor, rival);
     const began = performance.now();
     let action;
     if (engine === "legacy") {
@@ -155,12 +163,16 @@ export function simulateMatch(
       action =
         scenario?.select && index === 0
           ? scenario.select(view, decisionRandom[variant], match.history.events)
-          : choose(view, decisionRandom[variant]);
+          : choose(view, decisionRandom[variant], inspect);
     }
     times[variant].push(performance.now() - began);
+    if (scored) {
+      audit.decision(scored);
+      scored = null;
+    }
     if (
       !action ||
-      !act(
+      !rulesEngine.act(
         match,
         actor,
         action.name,
@@ -171,6 +183,7 @@ export function simulateMatch(
       invalid[variant]++;
       break;
     }
+    audit?.after(match, actor, rival, action, before);
     if (action.name === "Route") turns++;
     else items[variant][action.name]++;
   }

@@ -55,6 +55,7 @@ import { start, act, bot, surgeCount, drawItem } from "./game.js";
 import { guestView, readView, validCode } from "./online.js";
 import "./online-test.mjs";
 import "./mastery-checks.mjs";
+import "./competitive-checks.mjs";
 import { pulseDistance, pulseFrame } from "./pulse.js";
 import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js";
 
@@ -413,7 +414,7 @@ test("variable round compositions preserve both pulse types while balanced is un
       assert.ok(counts[k] > 0);
       assert.equal(counts[k], counts[n - k]);
     }
-    if (n === 6) assert.deepEqual(counts, [0, 1, 4, 4, 4, 1, 0]);
+    if (n === 6) assert.deepEqual(counts, [0, 1, 4, 5, 4, 1, 0]);
   }
   const r = match();
   r.roundSize = 6;

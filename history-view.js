@@ -9,7 +9,7 @@ import {
   historyItems,
   historyLimit,
   outcome,
-} from "./match-history.js?v=item-engine";
+} from "./match-history.js?v=competitive3";
 
 const modeNames = {
   solo: "Singleplayer",
@@ -344,7 +344,7 @@ function analysis(r) {
       "First turn",
       s.firstTurn === "random"
         ? "Random"
-        : r.players[s.firstTurn === "two" ? 1 : 0],
+        : (s.alternating ? "Alternating · " : "") + r.players[s.firstTurn === "two" ? 1 : 0],
     ],
     ["Distribution", s.distribution === "variable" ? "Variable" : "Balanced"],
   ];

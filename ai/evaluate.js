@@ -325,8 +325,9 @@ export function evaluate(view) {
   return { scores, nodes };
 }
 
-export function decide(view, random) {
+export function decide(view, random, inspect) {
   const { scores } = evaluate(view);
+  inspect?.(scores);
   if (!scores.length) return null;
   const variation =
     difficultyConfig(view.difficulty).noise *
