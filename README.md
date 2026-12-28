@@ -49,3 +49,5 @@ See the [Environment Engine guide](docs/environment-engine.md) for selection, co
 See the [campaign guide](docs/campaign-engine.md) for chapter progression, local saves, captures and balance measurements.
 
 [Item Engine 2.0 probabilities, balance and screenshots](docs/item-engine.md)
+
+Explore [Mastery challenges, tutorials and decision analysis](docs/mastery-engine.md).
