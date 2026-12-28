@@ -40,6 +40,7 @@ export const refillWeights = Object.freeze({
   Spectrum: 5,
   Delay: 3,
 });
+export const batteryRefillEvery = 20;
 function drawItem(
   random = rand,
   held = [],
@@ -49,7 +50,7 @@ function drawItem(
   weights = refillWeights,
 ) {
   const battery = "Unstable Battery";
-  if (max > 1 && !held.includes(battery) && random(20) === 0) return battery;
+  if (max > 1 && !held.includes(battery) && random(batteryRefillEvery) === 0) return battery;
   // Each refill is distinct. A carried item can still get a second copy.
   const choices = Object.entries(weights).flatMap(([item, share]) => {
     if (

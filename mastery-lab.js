@@ -1,4 +1,4 @@
-import { start, act } from "./game.js?v=refill14";
+import { start, act } from "./game.js?v=mastery1";
 import { privateChance } from "./intel.js?v=item-engine";
 
 export const isDrill = (exercise) => !!exercise.setup;

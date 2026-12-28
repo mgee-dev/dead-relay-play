@@ -40,7 +40,7 @@ import { createMotion } from "./motion.js?v=env1-shutters";
 import { mountReplay } from "./replay-view.js?v=item-engine";
 import { itemVisual } from "./item-visual.js?v=item-engine";
 import { receivedItem } from "./item-cues.js?v=item-engine";
-import { start, act, bot } from "./game.js?v=refill14";
+import { start, act, bot } from "./game.js?v=mastery1";
 import { help, itemRarity, turnPanel } from "./turn.js?v=item-rarity2";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, sound, pulseSound } from "./audio.js?v=replay1";
@@ -69,6 +69,7 @@ let lifetime = loadLifetime(statsStorage);
 const histories = historyStore(statsStorage);
 const campaign = campaignStore(statsStorage);
 let campaignChapter, campaignView;
+let masteryUI, masterySave, practice, masteryTab = "challenges", masteryCategory = "probability";
 let lastSavedMatch;
 const historyFilters = {
   mode: "",
@@ -80,7 +81,7 @@ const historyFilters = {
 let statsSaved = !!statsStorage;
 
 function recordCompletion(r) {
-  if (r?.phase !== "end") return;
+  if (r?.phase !== "end" || r.mastery) return;
   if (r.history && r.matchId !== lastSavedMatch) {
     lastSavedMatch = r.matchId;
     histories.add(r.history);
@@ -1044,6 +1045,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function menu() {
+  practice = null;
   campaignView = null;
   roundController?.abort();
   roundController=null;
@@ -1066,6 +1068,7 @@ function menu() {
     '<nav class="mode-list" aria-label="Game modes">' +
     [
       ["campaign", "Campaign", "Restore five isolated relay facilities"],
+      ["mastery", "Mastery", "Challenges, tutorial and item reference"],
       ["solo", "Singleplayer", "Choose a robotic opponent"],
       ["shared", "Pass &amp; Play", "Two players on one device"],
       ["online", "Online 1v1", "Host or join a relay room"],
@@ -1088,6 +1091,104 @@ function menu() {
     btn("match-history", "Match History") +
     btn("settings", "Settings") +
     "</nav></section>";
+}
+
+function masteryPage() {
+  if (match?.mastery) {
+    practice = match = game = null;
+    apply();
+  }
+  main.innerHTML = masteryUI.masteryMarkup(masteryTab, masteryCategory, masterySave, btn);
+  const select = $("#mastery-category");
+  if (select) select.onchange = () => {
+    masteryCategory = select.value;
+    masteryPage();
+    $("#mastery-category")?.focus();
+  };
+  focusPanel();
+}
+
+function masteryResult(exercise, result) {
+  masterySave.finish(exercise, result.stars);
+  main.innerHTML = masteryUI.exerciseResult(exercise, result, btn);
+  focusPanel();
+}
+
+async function masteryAction(op, id) {
+  if (!masteryUI) {
+    const origin = main.firstElementChild;
+    try { masteryUI = await import("./mastery-view.js?v=mastery1"); }
+    catch { toast("The training terminal could not load. Try again."); return; }
+    masterySave ??= masteryUI.masteryStore(statsStorage);
+    if (origin !== main.firstElementChild) return;
+  }
+  if (op === "mastery" || op === "mastery-back") return masteryPage();
+  if (op === "mastery-tab") {
+    masteryTab = id;
+    return masteryPage();
+  }
+  if (op === "mastery-export")
+    return downloadJson("dead-relay-mastery.json", masterySave.progress);
+  if (op === "mastery-import") {
+    popup("Import Mastery progress",
+      '<label>Mastery JSON <input type="file" accept=".json,application/json"></label><p id="mastery-import-status" role="status"></p>');
+    const picker = modal.querySelector("input");
+    picker.onchange = async () => {
+      const file = picker.files[0];
+      if (!file) return;
+      try {
+        if (file.size > 32_000) throw Error();
+        const record = JSON.parse(await file.text());
+        if (!confirm("Replace Mastery progress on this device?")) return;
+        if (!masterySave.import(record)) throw Error();
+        modal.close();
+        masteryPage();
+      } catch {
+        $("#mastery-import-status").textContent = "This file is not a valid Mastery save.";
+      }
+    };
+    return;
+  }
+  if (op === "mastery-reset") {
+    if (confirm("Reset all challenge stars and tutorial completions on this device?")) {
+      masterySave.reset();
+      masteryPage();
+    }
+    return;
+  }
+  const exercise = masteryUI.exerciseById(id);
+  if (!exercise) return;
+  masteryTab = exercise.tutorial ? "tutorial" : "challenges";
+  if (exercise.category) masteryCategory = exercise.category;
+  if (op === "mastery-briefing") {
+    popup(exercise.title, "<p>" + exercise.prompt + "</p><ul>" +
+      exercise.score.map((goal) => "<li>" + masteryUI.goalName(goal) + "</li>").join("") + "</ul>");
+    return;
+  }
+  if (op === "mastery-start") {
+    practice = masteryUI.startLab(exercise);
+    match = practice.state;
+    game = null;
+    render(true);
+    focusPanel();
+    return;
+  }
+  if (match?.mastery) {
+    practice = match = game = null;
+    apply();
+  }
+  main.innerHTML = masteryUI.exerciseMarkup(exercise, btn);
+  const form = $("#mastery-quiz");
+  if (form) form.onsubmit = (event) => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    const answers = exercise.questions.map((_, i) => {
+      const answer = fields.get("q" + i);
+      return answer === null ? undefined : Number(answer);
+    });
+    masteryResult(exercise, masteryUI.quizResult(exercise, answers));
+  };
+  focusPanel();
 }
 
 function lifetimePage() {
@@ -1908,7 +2009,8 @@ function render(routed = false, holdBot = false) {
   }
   game = g;
   const restore = main.contains(document.activeElement);
-  draw(g);
+  if (r.mastery && practice?.result) masteryResult(practice.exercise, practice.result);
+  else draw(g);
   showConnection();
   const heading = main.querySelector("h2");
   if (heading) {
@@ -1929,6 +2031,10 @@ function scheduleBot(r) {
   }
 }
 function play(value, target) {
+  if (match?.mastery) {
+    if (practice && masteryUI.labAction(practice, value, target)) return resolveTurn();
+    return;
+  }
   if (link) {
     if (!connected() || !game || pending || animating || game.turn !== game.you || game.phase !== "play")
       return;
@@ -2086,7 +2192,7 @@ function draw(g) {
       ? "match-result " + (won || g.shared ? "won" : "lost")
       : "terminal-hud") +
     '"><div class="hud-header"><div><small class="terminal-label">' +
-    (mission ? mission.title + " · " : "") +
+    (g.mastery ? "Training · " + practice.exercise.title + " · " : mission ? mission.title + " · " : "") +
     (end ? "Match complete" : "Round " + String(g.round).padStart(2, "0")) +
     "</small><h2>" +
     title +
@@ -2097,10 +2203,11 @@ function draw(g) {
         btn("help", "Help") +
         (mission ? btn("campaign-objectives", "Objectives") : "") +
         btn("history", "Log") +
-        btn("leave", "Leave") +
+        (g.mastery ? btn("mastery-back", "Exit exercise") : btn("leave", "Leave")) +
         "</div>") +
     "</div>" +
     (link ? '<p class="connection-notice" role="status" hidden></p>' : "") +
+    (g.mastery ? masteryUI.drillBrief(practice, btn) : "") +
     (end && !g.shared && !mission
       ? '<p class="result-winner">' + g.winner + " kept their grid online.</p>"
       : "") +
@@ -2153,6 +2260,7 @@ document.onclick = async (e) => {
   sound(o);
   const { op, id } = b.dataset;
   if (!op) return;
+  if (op.startsWith("mastery")) return masteryAction(op, id);
   if (op.startsWith("campaign")) return campaignAction(op,id);
   if (op === "online") return onlineMenu();
   if (op === "relay") return entry(op);
