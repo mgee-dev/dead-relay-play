@@ -13,7 +13,7 @@ import {
   historyStore,
   historyPackets,
   historyReceiver,
-} from "./match-history.js?v=item-engine";
+} from "./match-history.js?v=competitive3";
 import {
   historyList,
   historyNotice,
@@ -21,7 +21,7 @@ import {
   bindMatchLog,
   detailedMarkup,
   paintWinChart,
-} from "./history-view.js?v=item-engine";
+} from "./history-view.js?v=competitive3";
 import { room, guestView, readView, validCode } from "./online.js?v=recovery-refills";
 import {
   applyGuestMove,
@@ -40,7 +40,7 @@ import { createMotion } from "./motion.js?v=env1-shutters";
 import { decisionNotebook, observeDecision, validateObservation } from "./decision-notes.js?v=mastery1";
 import { itemVisual } from "./item-visual.js?v=item-engine";
 import { receivedItem } from "./item-cues.js?v=item-engine";
-import { start, act, bot } from "./game.js?v=recovery-refills";
+import { start, act, bot } from "./game.js?v=competitive3";
 import { help, itemRarity, turnPanel } from "./turn.js?v=recovery-refills";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, sound, pulseSound } from "./audio.js?v=replay1";
@@ -57,7 +57,7 @@ import {
   validPresetName,
   loadPresets,
   savePresets,
-} from "./presets.js?v=env1";
+} from "./presets.js?v=competitive3";
 
 let statsStorage;
 try {
@@ -1556,7 +1556,7 @@ const difficultyChoices = [
 ];
 const distributionChoices = [
   ["balanced", "Close to half Clear and half Surge."],
-  ["variable", "The mix varies by round. Both types are present at the start."],
+  ["variable", "The mix varies by round. Near-even counts are most common."],
 ];
 function optionRail(id, title, choices, selected) {
   return (
@@ -1645,6 +1645,7 @@ function matchOptions(shared) {
       ["random", "Random"],
       ["one", shared ? "Player 1" : "You"],
       ["two", shared ? "Player 2" : "Computer"],
+      ...(shared ? [["alternate", "Alternate after completed matches"]] : []),
     ]) +
     "</fieldset>" +
     optionRail(
@@ -1780,8 +1781,10 @@ function entry(op) {
       for (const id of presetFields)
         setSetting(
           id,
-          saved.settings[id] ??
-            (id === "environment" ? environmentId() : undefined),
+          id === "starter" && !shared && saved.settings[id] === "alternate"
+            ? "one"
+            : (saved.settings[id] ??
+              (id === "environment" ? environmentId() : undefined)),
         );
       if ($("#difficulty-options") && saved.settings.difficulty)
         setSetting("difficulty", saved.settings.difficulty);
@@ -2510,7 +2513,7 @@ document.onclick = async (e) => {
     return popup(
       "How to play",
       (!match ? btn("mastery-tab", "Interactive tutorial", "hot", "tutorial") : "") +
-      "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. Balanced uses roughly equal counts; Variable favours roughly equal, one-third and two-thirds splits while allowing other mixed compositions. Both types are present at the start. With two pulses, the split is always one of each. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Jammer can pair with one Shield, Inverter, Repair Pack or Unstable Battery in either order. Choose one repair type. Reshape the queue before using Inverter or Amplifier. Equilibrium and Generator clear scans. Inverter hides the next result until routing. Repair Pack and Unstable Battery become more common in ordinary refills from round three.</p>" +
+      "<p><b>Keep your grid online.</b> The first grid to run out of power goes offline. The other grid wins.</p><p>Each round mixes clear pulses and surges. Balanced uses roughly equal counts; Variable gives near-even counts five tickets each, near-third and near-two-thirds counts four each, and other mixed counts one each. Both types are present at the start. With two pulses, the split is always one of each. The counts show what remains.</p><p><b>Local buffer</b> keeps your turn on clear. A surge drains your grid and passes control.</p><p><b>Rival grid</b> passes control. A surge drains their grid. Clear costs nothing.</p><p>Use optional modules before routing. Each type works once per turn, up to the match limit. Jammer can pair with one Shield, Inverter, Repair Pack or Unstable Battery in either order. Choose one repair type. Reshape the queue before using Inverter or Amplifier. Equilibrium and Generator clear scans. Inverter hides the next result until routing. Repair Pack and Unstable Battery become more common in ordinary refills from round three.</p><p>In Online and Pass &amp; Play, Alternate chooses the first starter randomly, then switches sides after each completed match.</p>" +
         Object.entries(help)
           .map(
             ([a, v]) =>

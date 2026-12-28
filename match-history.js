@@ -50,6 +50,7 @@ function roundEvent(r, turn) {
 
 export function beginHistory(r, now = Date.now()) {
   const mode = r.shared ? "shared" : r.online ? "online" : "solo";
+  const alternating = mode !== "solo" && r.firstTurn === "alternate";
   r.history = {
     id: r.matchId,
     mode,
@@ -75,7 +76,8 @@ export function beginHistory(r, now = Date.now()) {
       refill: r.refill ?? null,
       roundSize: r.roundSize ?? null,
       itemLimit: Number.isFinite(r.itemLimit ?? 3) ? (r.itemLimit ?? 3) : null,
-      firstTurn: r.firstTurn ?? "one",
+      firstTurn: alternating ? r.startingSeat : (r.firstTurn ?? "one"),
+      ...(alternating ? { alternating: true } : {}),
       distribution: r.pulseDistribution ?? "balanced",
     },
     initialPower: powers(r),
@@ -203,6 +205,10 @@ export function validHistory(record) {
     !(s.roundSize === null || int(s.roundSize, 2, 8)) ||
     !(s.itemLimit === null || int(s.itemLimit, 1, 3)) ||
     !["random", "one", "two"].includes(s.firstTurn) ||
+    (s.alternating !== undefined &&
+      (s.alternating !== true ||
+        record.mode === "solo" ||
+        s.firstTurn === "random")) ||
     !["balanced", "variable"].includes(s.distribution)
   )
     return false;

@@ -1,7 +1,7 @@
 import { consumeClues, spectrumMask } from "./intel.js?v=item-engine";
 import { allowsItem, canChain } from "./rules.js?v=recovery-refills";
 import { decide, observe } from "./ai/evaluate.js?v=recovery-refills";
-import { captureAction, historyItems } from "./match-history.js?v=item-engine";
+import { captureAction, historyItems } from "./match-history.js?v=competitive3";
 function rand(n) {
   const bound = 2 ** 32 - (2 ** 32 % n);
   const v = new Uint32Array(1);
@@ -125,21 +125,47 @@ function openingHand(count, seat, dealt, recentOpenings, random) {
   dealt.add(id);
   return hand;
 }
+function openingDeal(count, players, recent, random, smooth) {
+  // Keep the ordinary deal unless a single extra draw narrows the gap in
+  // access to direct protection or amplified damage, regardless of initiative.
+  function sample() {
+    const next = { ...recent };
+    const dealt = new Set();
+    const hands = players.map((player) =>
+      openingHand(count, player.id, dealt, next, random),
+    );
+    const powerTools = hands.map(
+      (hand) => Number(hand.includes("Shield") || hand.includes("Amplifier")),
+    );
+    return { hands, recent: next, gap: Math.abs(powerTools[0] - powerTools[1]) };
+  }
+  let pick = sample();
+  if (smooth && count >= 2 && pick.gap) {
+    const retry = sample();
+    if (retry.gap < pick.gap) pick = retry;
+  }
+  Object.assign(recent, pick.recent);
+  return pick.hands;
+}
 const living = (r) => r.players.filter((p) => p.hp > 0);
 function note(r, msg) {
   r.log = [msg, ...r.log].slice(0, 6);
 }
 // Prefer compositions nearest one-third, one-half and two-thirds.
-// Give each preferred count four tickets and other mixed counts one.
-export function surgeCount(n, distribution = "balanced", random = rand) {
+// A count nearest half takes priority over counts nearest one- and two-thirds.
+export function surgeCount(
+  n,
+  distribution = "balanced",
+  random = rand,
+  campaign = false,
+) {
   if (distribution !== "variable" || n <= 1) return Math.ceil(n / 2);
   const choices = [];
   for (let k = 1; k < n; k++) {
-    const preferred =
-      Math.abs(6 * k - 2 * n) <= 3 ||
-      Math.abs(2 * k - n) <= 1 ||
-      Math.abs(6 * k - 4 * n) <= 3;
-    for (let i = 0; i < (preferred ? 4 : 1); i++) choices.push(k);
+    const middle = Math.abs(2 * k - n) <= 1;
+    const shoulder = Math.abs(3 * k - n) <= 1 || Math.abs(3 * k - 2 * n) <= 1;
+    const tickets = middle ? (campaign ? 4 : 5) : shoulder ? 4 : 1;
+    for (let i = 0; i < tickets; i++) choices.push(k);
   }
   return choices[random(choices.length)];
 }
@@ -152,7 +178,7 @@ function shuffle(pulses, random) {
 function deal(r, random = rand, recentOpenings = openings, hands) {
   r.round++;
   const n = r.roundSize ?? Math.min(8, r.round + 3);
-  const surges = surgeCount(n, r.pulseDistribution, random);
+  const surges = surgeCount(n, r.pulseDistribution, random, !!r.campaign);
   r.pulses = Array.from({ length: n }, (_, i) => i < surges);
   shuffle(r.pulses, random);
   if (r.round === 1 && hands) {
@@ -162,15 +188,16 @@ function deal(r, random = rand, recentOpenings = openings, hands) {
       for (const name of player.hand) r.stats[name].dealt++;
     }
   } else if (r.round === 1) {
-    const dealt = new Set();
-    for (const p of living(r)) {
-      p.hand = openingHand(
-        r.startItems ?? 2,
-        p.id,
-        dealt,
-        recentOpenings,
-        random,
-      );
+    const players = living(r);
+    const kits = openingDeal(
+      r.startItems ?? 2,
+      players,
+      recentOpenings,
+      random,
+      !r.campaign && r.max > 1,
+    );
+    for (const [index, p] of players.entries()) {
+      p.hand = kits[index];
       p.recent = [...p.hand];
       for (const name of p.hand) r.stats[name].dealt++;
     }
@@ -207,6 +234,9 @@ function start(
   r,
   { random = rand, recentOpenings = openings, matchId, initial } = {},
 ) {
+  const alternating = r.firstTurn === "alternate" && (r.shared || r.online);
+  const completed = r.phase === "end";
+  const previousStarter = r.players.find(({ id }) => id === r.startingSeat)?.id;
   Object.assign(r, {
     phase: "play",
     history: null,
@@ -240,13 +270,15 @@ function start(
       clues: [],
     });
   const humans = r.players.filter((p) => !p.ai);
-  r.turn =
-    r.firstTurn === "random"
-      ? r.players[random(r.players.length)].id
-      : (r.firstTurn ??
-        (humans.length === 1
-          ? humans[0].id
-          : r.players[random(r.players.length)].id));
+  const firstTurn = r.firstTurn === "alternate" ? "random" : r.firstTurn;
+  if (alternating && previousStarter) {
+    r.turn = completed ? next(r, previousStarter) : previousStarter;
+  } else if (firstTurn === "random" || (!firstTurn && humans.length !== 1)) {
+    r.turn = r.players[random(r.players.length)].id;
+  } else {
+    r.turn = firstTurn ?? humans[0].id;
+  }
+  r.startingSeat = r.turn;
   deal(r, random, recentOpenings, initial?.hands);
 }
 function next(r, id) {

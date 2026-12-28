@@ -19,7 +19,7 @@ const allowed = {
   refill: ["auto", "0", "1", "2", "3", "4"],
   size: ["auto", "2", "3", "4", "5", "6", "7", "8"],
   limit: ["1", "2", "3", "all"],
-  starter: ["random", "one", "two"],
+  starter: ["random", "one", "two", "alternate"],
   distribution: ["balanced", "variable"],
   difficulty: ["Easy", "Medium", "Hard"],
 };
