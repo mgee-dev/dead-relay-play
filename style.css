@@ -1085,9 +1085,9 @@ body.still *::after {
   position: fixed;
   inset: 0;
   z-index: 1000;
-  touch-action: none;
-  cursor: wait;
+  pointer-events: none;
 }
+#impact .round-banner button { pointer-events: auto; }
 #impact.pulse-route {
   --pulse: #6bffcb;
   --glow: #28b68c;
@@ -1816,3 +1816,40 @@ dialog:has(.completed-log) {
 .replay-analysis-nav { margin-block: 0.65rem; flex-wrap: wrap; }
 #replay-analysis-body p { margin-block: 0.45rem; }
 #replay-analysis-body strong { display: block; color: #d6c4a9; }
+
+/* Room and gameplay controls */
+.shared-room { width: min(100%, 54rem); margin-inline: auto; }
+.room-status, .match-metrics { color: #c6ceca; font-size: .875rem; }
+.room-seats, .room-rules { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: #394244; border: 1px solid #394244; }
+.room-seats > div, .room-rules > div { display: grid; align-content: start; gap: .3rem; background: #161c1d; padding: .6rem .8rem; min-width: 0; }
+.room-seats span, .room-rules dt { color: #a8b6af; font-size: .8rem; }
+.room-rules dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.room-rules { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: .8rem; }
+.room-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .65rem; }
+.room-controls button { min-height: 44px; }
+.room-controls [aria-pressed="true"] { border-color: #85b8a0; color: #b7d6c8; }
+.series-strip { border-block: 1px solid #3e4947; display: flex; justify-content: space-between; align-items: baseline; gap: .25rem 1rem; flex-wrap: wrap; color: #e2bb84; padding: .4rem 0; margin-bottom: .5rem; }
+.series-strip span { color: #d9e5df; font-variant-numeric: tabular-nums; }
+.room-report { border-top: 1px solid #3e4947; padding: .55rem 0; }
+.room-report summary { cursor: pointer; color: #e3be88; min-height: 35px; }
+.room-report table { width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.room-report th, .room-report td { text-align: left; }
+.action-feedback { min-height: 1.15rem; margin-block: .15rem; color: #e3be88; font-size: .75rem; }
+main[aria-busy] .action-feedback { font-weight: 600; }
+@media (max-width: 550px) {
+  .room-rules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .room-controls > button { flex: 1 1 max-content; }
+  .shared-room { padding-inline: max(.8rem, env(safe-area-inset-left), env(safe-area-inset-right)); }
+}
+
+button[aria-disabled="true"] { opacity: .6; cursor: wait; }
+@media (max-width: 550px) { .room-rules > div:last-child { grid-column: 1 / -1; } }
+
+@media (max-width: 900px) and (orientation: portrait), (max-width: 530px) {
+  body:has(.shared-room), body:has(.match-result .series-strip) {
+    --stage-height: clamp(148px, 22svh, 250px);
+  }
+}
+
+body:not(.still) .match-result .hud-header { animation: result-arrive .22s ease-out both; }
+@keyframes result-arrive { from { opacity: .55; } to { opacity: 1; } }
