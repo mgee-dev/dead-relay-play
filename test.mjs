@@ -56,6 +56,7 @@ import { guestView, readView, validCode } from "./online.js";
 import "./online-test.mjs";
 import "./mastery-checks.mjs";
 import "./competitive-checks.mjs";
+import "./multiplayer-checks.mjs";
 import { pulseDistance, pulseFrame } from "./pulse.js";
 import { emptyLifetime, loadLifetime, saveLifetime, recordLifetime, lifetimeReport } from "./lifetime.js";
 

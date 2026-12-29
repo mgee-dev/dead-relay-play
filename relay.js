@@ -1,7 +1,7 @@
 import { wire, secret, validSecret } from "./relay-wire.js?v=online2-review";
 
 // Bootstrap and live sessions have independently derived keys and pipes.
-export const relayVersion = 7;
+export const relayVersion = 8;
 export const relayTimings = Object.freeze({
   lobby: 30 * 60_000,
   join: 45_000,
@@ -206,7 +206,13 @@ export function relayRoom(code, host, callbacks, { resume, timing = {} } = {}) {
       {
         fatal,
         message(message) {
-          if (message.version !== relayVersion) return;
+          if (message.version !== relayVersion) {
+            if (host && !binding && message.type === "hello" && validSecret(message.nonce))
+              void bootstrap.send({ type: "incompatible", version: relayVersion, nonce: message.nonce });
+            if (!host && message.type === "incompatible" && message.nonce === nonce)
+              stop("This room uses a different game version. Refresh both devices and create a new room.");
+            return;
+          }
           if (
             host &&
             message.type === "hello" &&

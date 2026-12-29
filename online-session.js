@@ -1,4 +1,4 @@
-import { relayTimings, relayVersion } from "./relay.js?v=recovery-refills";
+import { relayTimings, relayVersion } from "./relay.js?v=experience1";
 import {
   secret,
   validSecret,
@@ -154,7 +154,7 @@ export function sessionStore(storage, now = Date.now) {
         !validWire(relay.wire) ||
         relay.binding !== app?.binding ||
         !revisionNumber(app.revision) ||
-        !id(app.snapshot?.matchId)
+        !(id(app.snapshot?.matchId) || (app.snapshot === null && id(app.experience?.id)))
       ) {
         clear();
         return null;
