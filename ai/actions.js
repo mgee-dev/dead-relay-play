@@ -9,7 +9,7 @@ import {
   afterPulse,
   pulseOutcomes,
   rawSurgeChance,
-} from "./probability.js?v=item-engine";
+} from "./probability.js?v=expansion1";
 
 export const routes = [
   Object.freeze({ name: "Route", target: "self" }),
@@ -80,7 +80,9 @@ export function itemOutcomes(view, name) {
     case "Amplifier":
       return one({ mult: 2 });
     case "Inverter":
-      return one({ inverted: true, peek: null, clues: [] });
+      return one({ inverted: true, peek: null, clues: [],
+        ...(view.difficulty === "Expert" ? { carrierRisk: rawSurgeChance(view) } : {}),
+      });
     case "Jammer":
       return one({ skip: true });
     case "Shield":

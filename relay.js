@@ -1,7 +1,7 @@
 import { wire, secret, validSecret } from "./relay-wire.js?v=online2-review";
 
 // Bootstrap and live sessions have independently derived keys and pipes.
-export const relayVersion = 8;
+export const relayVersion = 9;
 export const relayTimings = Object.freeze({
   lobby: 30 * 60_000,
   join: 45_000,

@@ -1,4 +1,4 @@
-import { relayTimings, relayVersion } from "./relay.js?v=experience1";
+import { relayTimings, relayVersion } from "./relay.js?v=expansion1";
 import {
   secret,
   validSecret,
