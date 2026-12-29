@@ -135,7 +135,7 @@ const o = {
   Grain: true,
   CRT: true,
   "Cinematic round transitions": true,
-  "Gameplay pacing": "Standard",
+  "Gameplay pacing": "Cinematic",
   "Receive reactions": true,
   "Reduced motion": matchMedia("(prefers-reduced-motion)").matches,
   "Low performance": false,
@@ -149,7 +149,7 @@ for (const key of Object.keys(o)) {
         : saved[key];
 }
 o["Graphics quality"] = graphicsQuality(saved);
-if (!pacing.includes(o["Gameplay pacing"])) o["Gameplay pacing"] = "Standard";
+if (!pacing.includes(o["Gameplay pacing"])) o["Gameplay pacing"] = "Cinematic";
 if (matchMedia("(prefers-reduced-motion)").matches) o["Reduced motion"] = true;
 let scene,
   game,
