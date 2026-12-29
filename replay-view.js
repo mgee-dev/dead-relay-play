@@ -17,7 +17,7 @@ import {
   replaySeats,
   replaySpeeds,
 } from "./replay.js?v=item-engine";
-import { eventText } from "./history-view.js?v=item-engine";
+import { eventText } from "./history-view.js?v=expansion1";
 import { pulseVisual } from "./pulse.js?v=replay1";
 import { audio, pulseSound, sound } from "./audio.js?v=replay1";
 import { itemVisual } from "./item-visual.js?v=item-engine";

@@ -1,3 +1,4 @@
+import { maxInventoryCapacity } from "./expansion-rules.js?v=expansion1-review";
 import { parseClues, queueCapacity } from "./intel.js?v=item-engine";
 import { historyItems } from "./match-history.js?v=item-engine";
 
@@ -23,8 +24,8 @@ export function validateObservation(raw) {
     !integer(raw.max, 1, 12) ||
     !integer(raw.hp, 1, raw.max) ||
     !integer(raw.rivalHp, 1, raw.max) ||
-    !integer(raw.rivalCount, 0, 4) ||
-    !knownItems(raw.hand, 4) ||
+    !integer(raw.rivalCount, 0, maxInventoryCapacity) ||
+    !knownItems(raw.hand, maxInventoryCapacity) ||
     !knownItems(raw.used, historyItems.length) ||
     !(raw.itemLimit === null || integer(raw.itemLimit, 1, 3)) ||
     ![1, 2].includes(raw.mult) ||
@@ -144,17 +145,29 @@ export function decisionNotebook(storage) {
       return false;
     }
   }
+  function record(id, index, raw) {
+    if (!validId(id) || !integer(index, 0, 100_000)) return;
+    const note = validateObservation(raw);
+    if (!note) return;
+    if (activeId !== id) {
+      activeId = id;
+      active = {};
+      count = 0;
+    }
+    if (!Object.hasOwn(active, index) && count < decisionLimits.actions) {
+      active[index] = note;
+      count++;
+    }
+  }
   return {
-    record(id, index, note) {
-      if (!validId(id) || !integer(index, 0, 100_000) || !note) return;
-      if (activeId !== id) {
-        activeId = id;
-        active = {};
-        count = 0;
-      }
-      if (!Object.hasOwn(active, index) && count < decisionLimits.actions) {
-        active[index] = note;
-        count++;
+    record,
+    // Active notes go only into the local tab checkpoint for this match.
+    checkpoint(id) {
+      return id === activeId ? active : undefined;
+    },
+    restore(id, actions) {
+      for (const [index, raw] of Object.entries(actions ?? {}).slice(0, decisionLimits.actions)) {
+        if (/^(0|[1-9]\d*)$/.test(index)) record(id, Number(index), raw);
       }
     },
     finish(id, seat) {

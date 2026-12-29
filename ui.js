@@ -1,16 +1,21 @@
+import { achievements, progressionStore } from "./expansion-insights.js?v=expansion1";
+import { masteryStore } from "./mastery-progress.js?v=recovery-refills";
+import { readExpansion, rulesError, variants } from "./expansion-rules.js?v=expansion1";
+import { draftAvailability, draftHands, draftTurn, publicVariant, validSupply } from "./expansion-variants.js?v=expansion1";
+import { bindRulesEditor, rulesEditorMarkup } from "./expansion-editor.js?v=expansion1";
 import { canSubmit, patchChildren, presentationPace, presentationQueue } from "./gameplay-presentation.js?v=experience1";
 import {
-  beginExperienceMatch, createExperience, finishExperienceMatch, formatName, formats,
+  applyDraftPick, beginExperienceMatch, createExperience, finishDraft, finishExperienceMatch, formatName, formats,
   pacing, reactionGate, reactions, readExperience, resetSeries, returnToRoom, roomCommand, rulesLocked,
   seriesWinner, setReady, setRules, summarizeMatch,
-} from "./multiplayer-experience.js?v=experience1";
+} from "./multiplayer-experience.js?v=expansion1";
 import {
-  matchReport, roomPreview, scoreLine, seriesReport, sessionReport,
-} from "./multiplayer-view.js?v=experience1";
-import { relayTimings } from "./relay.js?v=experience1";
+  matchReport, roomPool, roomPreview, scoreLine, seriesReport, sessionReport,
+} from "./multiplayer-view.js?v=expansion1";
+import { relayTimings } from "./relay.js?v=expansion1";
 import { clueText, spectrumMask } from "./intel.js?v=item-engine";
-import { chapters, chapterById, missionById } from "./campaign-data.js?v=campaign1";
-import { campaignStore, evaluateMission, nextMission, validateCampaign, unlocked } from "./campaign-progress.js?v=campaign1";
+import { chapters, chapterById, missionById, missions } from "./campaign-data.js?v=campaign1";
+import { campaignStore, campaignSummary, evaluateMission, nextMission, validateCampaign, unlocked } from "./campaign-progress.js?v=campaign1";
 import { campaignMarkup, campaignResultMarkup, missionObjectives } from "./campaign-view.js?v=campaign1";
 import { environments, environmentId, rerollEnvironment } from "./environments.js?v=env1";
 import { roundCue } from "./round-cues.js?v=env1";
@@ -22,7 +27,7 @@ import {
   historyStore,
   historyPackets,
   historyReceiver,
-} from "./match-history.js?v=competitive3";
+} from "./match-history.js?v=expansion1";
 import {
   historyList,
   historyNotice,
@@ -30,8 +35,8 @@ import {
   bindMatchLog,
   detailedMarkup,
   paintWinChart,
-} from "./history-view.js?v=competitive3";
-import { room, guestView, readView, validCode } from "./online.js?v=experience1";
+} from "./history-view.js?v=expansion1";
+import { room, guestView, readView, validCode } from "./online.js?v=expansion1";
 import {
   applyGuestMove,
   guestRecovery,
@@ -44,12 +49,12 @@ import {
   validAck,
   validMove,
   validTicket,
-} from "./online-session.js?v=experience1";
+} from "./online-session.js?v=expansion1";
 import { createMotion } from "./motion.js?v=env1-shutters";
-import { decisionNotebook, observeDecision, validateObservation } from "./decision-notes.js?v=mastery1";
+import { decisionNotebook, observeDecision, validateObservation } from "./decision-notes.js?v=expansion1-review";
 import { itemVisual } from "./item-visual.js?v=item-engine";
 import { receivedItem } from "./item-cues.js?v=item-engine";
-import { start, act, bot } from "./game.js?v=competitive3";
+import { start, act, bot } from "./game.js?v=expansion1";
 import { help, itemRarity, turnPanel } from "./turn.js?v=recovery-refills";
 import { pulseVisual } from "./pulse.js?v=experience1";
 import { audio, sound, pulseSound } from "./audio.js?v=replay1";
@@ -59,14 +64,14 @@ import {
   saveLifetime,
   recordLifetime,
   lifetimeReport,
-} from "./lifetime.js?v=item-engine";
+} from "./lifetime.js?v=expansion1";
 import {
   maxPresets,
   presetFields,
   validPresetName,
   loadPresets,
   savePresets,
-} from "./presets.js?v=competitive3";
+} from "./presets.js?v=expansion1";
 
 let statsStorage;
 try {
@@ -78,6 +83,10 @@ let lifetime = loadLifetime(statsStorage);
 const histories = historyStore(statsStorage);
 const decisions = decisionNotebook(statsStorage);
 const campaign = campaignStore(statsStorage);
+const expansionProgress = progressionStore(statsStorage);
+const analyticsFilters = { mode: "", variant: "" };
+let workshop, workshopScene, insightsView;
+document.documentElement.dataset.accent = expansionProgress.accent;
 let campaignChapter, campaignView;
 let masteryUI, masterySave, practice, masteryTab = "challenges", masteryCategory = "probability";
 let lastSavedMatch;
@@ -98,6 +107,7 @@ function recordCompletion(r) {
   if (r.history && r.matchId !== lastSavedMatch) {
     lastSavedMatch = r.matchId;
     histories.add(r.history);
+    expansionProgress.ingest(histories.list());
     if (r.campaign) {
       const mission = missionById.get(r.campaign.mission);
       r.campaignResult = evaluateMission(mission, r.history);
@@ -168,7 +178,7 @@ function apply() {
   } catch {
     /* Storage may be blocked. */
   }
-  presentScene(replay ? replay.tableState() : game ?? campaignView);
+  presentScene(replay ? replay.tableState() : game ?? campaignView ?? workshopScene);
 }
 function presentScene(view) {
   scene?.update(o, view);
@@ -472,7 +482,7 @@ const syncPaused = () =>
     : !!guestSync?.ticket || (!guestSnapshot && !experience);
 const connected = () => transportReady() && !syncPaused();
 const confirmationDelay = 12_000;
-const syncId = () => match?.matchId ?? experience?.id;
+const syncId = () => match?.matchId ?? experience?.current ?? experience?.id;
 const roomNames = () => link ? ["Host", "Guest"] : localNames;
 let localNames = ["Player 1", "Player 2"];
 
@@ -480,6 +490,7 @@ function experienceNames() {
   return match?.players.map((player) => player.name) ?? roomNames();
 }
 function roomUI() {
+  if (experience?.phase === "draft") return drawDraft();
   if (experience?.phase !== "lobby") return;
   if (!main.querySelector(".shared-room")) {
     modal.close();
@@ -487,7 +498,7 @@ function roomUI() {
       (link ? "Online 1v1" : "Pass &amp; Play") + '</small><h2>Relay lobby</h2>' +
       '<p class="room-status" role="status"></p><div class="room-seats"></div>' +
       '<dl class="room-rules" aria-label="Match settings"></dl>' +
-      '<div class="room-reports"></div><div class="room-controls">' +
+      '<div class="room-pool"></div><div class="room-reports"></div><div class="room-controls">' +
       btn("room-ready", "Ready", "hot", "0") +
       (!link ? btn("room-ready", "Player 2 ready", "", "1") : "") +
       (!link || link.host ? btn("room-start", "Start match", "hot") +
@@ -500,6 +511,7 @@ function roomUI() {
   updateRoomUI();
 }
 function updateRoomUI() {
+  if (experience?.phase === "draft") return updateDraftControls();
   const panel = main.querySelector(".shared-room");
   if (!panel || experience?.phase !== "lobby") return;
   const names = roomNames();
@@ -518,6 +530,7 @@ function updateRoomUI() {
     (link && !ready ? (seat === Number(!link.host) ? "This device" : connection) : "Connected") +
     ' · ' + (experience.ready[seat] ? "Ready" : "Not ready") + '</span></div>').join(""));
   replace(".room-rules", roomPreview(experience.settings, names));
+  replace(".room-pool", roomPool(experience.settings));
   replace(".room-reports", scoreLine(experience, names) + seriesReport(experience, names) + sessionReport(experience, names));
   const status = panel.querySelector(".room-status");
   const text = !ready ? "Waiting for the relay to synchronise the lobby." :
@@ -557,17 +570,75 @@ function showExperienceLobby() {
 function startExperienceMatch() {
   if (link && (!link.host || !connected())) return;
   const id = crypto.randomUUID().replaceAll("-", "");
-  if (!beginExperienceMatch(experience, id)) return;
+  const first = experience.previousStarter === null
+    ? crypto.getRandomValues(new Uint8Array(1))[0] % 2 : 1 - experience.previousStarter;
+  if (!beginExperienceMatch(experience, id, first)) return;
+  if (experience.phase === "draft") {
+    match = game = null;
+    presentScene();
+    return experienceChanged();
+  }
+  return launchPreparedMatch();
+}
+function launchPreparedMatch(initial, draftLog) {
   const settings = experience.settings;
   const names = roomNames();
   const previous = experience.previousStarter;
   match = {
     ...settings, online: !!link, shared: !link, difficulty: null,
+    competition: { room: experience.id, series: experience.results[0]?.id ?? experience.current,
+      leg: experience.results.length + 1, format: settings.format },
+    ...(draftLog ? { draftLog } : {}),
     ...(previous !== null ? { phase: "end", startingSeat: previous ? "two" : "one" } : {}),
     itemLimit: settings.itemLimit ?? Infinity,
     players: names.map((name, i) => ({ name, id: i ? "two" : "one", ai: false })),
   };
-  return restart(id);
+  return restart(experience.current, initial);
+}
+function drawDraft() {
+  const draft = experience.draft;
+  const names = roomNames();
+  const hands = draftHands(draft);
+  const owner = draftTurn(draft);
+  const step = draft.picks.length;
+  const key = experience.current + ":" + step;
+  if (main.firstElementChild?.dataset.draft !== key) {
+    modal.close();
+    main.innerHTML = '<section class="panel terminal shared-room" data-draft="' + key +
+      '"><small class="terminal-label">Opening inventory</small><h2>Resource Draft</h2>' +
+      '<p>Take one of each module at most. Available copies are shared. ' +
+      'The player who picks second gets the two middle picks in each block of four.</p>' +
+      '<p class="draft-status" role="status"></p><div class="room-seats">' +
+      names.map((name, seat) => '<div><strong>' + name + '</strong><span>' +
+        (hands[seat].join(" · ") || "No picks yet") + '</span></div>').join("") + '</div>' +
+      '<p>Pick ' + (step + 1) + ' of ' + (draft.slots * 2) + '</p><div class="room-controls">' +
+      draft.market.map((name) => btn("draft-pick", name + " · " + draftAvailability(draft, name), "", name,
+        hands[owner].includes(name) || !draftAvailability(draft, name))).join("") +
+      '</div><div class="room-controls">' + btn("settings", "Local settings") +
+      btn("cancel", "Leave room") + '</div></section>';
+    focusPanel();
+  }
+  updateDraftControls();
+}
+function updateDraftControls() {
+  const status = main.querySelector(".draft-status");
+  if (!status || experience?.phase !== "draft") return;
+  const owner = draftTurn(experience.draft);
+  const text = link && !connected() ? "Waiting for draft synchronisation." :
+    roomIntent ? "Confirming your pick." : roomNames()[owner] + " chooses next.";
+  if (status.textContent !== text) status.textContent = text;
+  const hands = draftHands(experience.draft);
+  for (const button of main.querySelectorAll('[data-op="draft-pick"]'))
+    button.disabled = !!roomIntent || (link && (!connected() || Number(!link.host) !== owner)) ||
+      hands[owner].includes(button.dataset.id) || !draftAvailability(experience.draft, button.dataset.id);
+}
+function acceptDraftPick(seat, command) {
+  if (!applyDraftPick(experience, seat, command)) return false;
+  const log = structuredClone(experience.draft);
+  const hands = finishDraft(experience);
+  if (hands) launchPreparedMatch({ power: [experience.settings.max, experience.settings.max], hands }, log);
+  else experienceChanged();
+  return true;
 }
 
 function sendRequired(session, message) {
@@ -673,7 +744,7 @@ function showConnection() {
     waitingSince ??= Date.now();
   else waitingSince = null;
   const label = synchronising
-    ? (experience?.phase === "lobby" ? "Synchronising lobby" : "Synchronising match")
+    ? (experience?.phase === "lobby" ? "Synchronising lobby" : experience?.phase === "draft" ? "Synchronising draft" : "Synchronising match")
     : pending && connected() && !link.host
       ? "Waiting for host"
       : connection;
@@ -746,7 +817,11 @@ function checkpointRoom() {
   const snapshot = match
     ? (link.host ? { ...match, item: null, effect: null } : guestSnapshot)
     : null;
-  onlineSave.match(binding, { revision, snapshot, experience, remoteAck, guestMove, guestAudit, roomIntent });
+  const checkpoint = { revision, snapshot, experience, remoteAck, guestMove, guestAudit, roomIntent };
+  const decisionNotes = snapshot && decisions.checkpoint(snapshot.matchId);
+  // Keep the room recoverable if the optional notebook exceeds the storage quota.
+  if (!decisionNotes || !onlineSave.match(binding, { ...checkpoint, decisionNotes }))
+    onlineSave.match(binding, checkpoint);
 }
 function onlineMenu() {
   popup(
@@ -813,7 +888,7 @@ function resumeRoom() {
   try {
     const { snapshot } = saved.app;
     experience = readExperience(saved.app.experience);
-    if (!experience || (snapshot === null ? experience.phase !== "lobby" :
+    if (!experience || (snapshot === null ? !["lobby", "draft"].includes(experience.phase) :
       snapshot.matchId !== experience.current)) throw Error("Invalid room checkpoint");
     if (snapshot === null) {
       match = guestSnapshot = null;
@@ -822,7 +897,9 @@ function resumeRoom() {
         !snapshot.online ||
         !snapshot.stats ||
         !Array.isArray(snapshot.pulses) ||
-        snapshot.players?.length !== 2 ||
+        snapshot.players?.length !== 2 || !validSupply(snapshot) ||
+        JSON.stringify(snapshot.expansion === undefined ? undefined : readExpansion(snapshot.expansion)) !==
+          JSON.stringify(experience.settings.expansion) ||
         !["play", "end"].includes(snapshot.phase)
       )
         throw Error("Invalid host snapshot");
@@ -831,6 +908,8 @@ function resumeRoom() {
     } else {
       guestSnapshot = snapshot;
       match = readView({ ...snapshot, item: null, effect: null });
+      if (match.variant !== experience.settings.expansion?.variant ||
+          match.capacity !== experience.settings.expansion?.capacity) throw Error("Invalid match variant");
     }
   } catch {
     onlineSave.clear();
@@ -842,6 +921,7 @@ function resumeRoom() {
   remoteAck = validAck(saved.app.remoteAck) ? saved.app.remoteAck : null;
   guestMove = validMove(saved.app.guestMove) ? saved.app.guestMove : null;
   guestAudit = guestMove ? validateObservation(saved.app.guestAudit) : null;
+  if (match) decisions.restore(match.matchId, saved.app.decisionNotes);
   pending = !!guestMove;
   const intent = !saved.relay.host && roomCommand(saved.app.roomIntent, experience);
   roomIntent = intent ? { ...intent, started: Date.now() } : null;
@@ -1021,6 +1101,12 @@ function connectRoom(code, recovery) {
             toast((session.host ? "Guest" : "Host") + " · " + msg.value);
           return;
         }
+        if (msg.type === "draft-pick" && session.host) {
+          return enqueue(() => {
+            if (!transportReady() || hostBarrier) return;
+            if (!acceptDraftPick(1, msg)) publishState();
+          });
+        }
         if (msg.type === "room-ready" && session.host) {
           return enqueue(() => {
             if (transportReady() && !hostBarrier && setReady(experience, 1, msg.ready, msg.epoch)) experienceChanged();
@@ -1037,6 +1123,7 @@ function connectRoom(code, recovery) {
           const record = receiver.accept(msg);
           if (record) {
             histories.add(record);
+            expansionProgress.ingest(histories.list());
             refreshMatchLogButton(record.id);
           }
           return;
@@ -1045,10 +1132,10 @@ function connectRoom(code, recovery) {
           if (!revisionNumber(msg.rev) || msg.rev < revision) return;
           const room = msg.experience === undefined ? experience : readExperience(msg.experience);
           if (!room || (experience && experience.id !== room.id)) return;
-          if (msg.view === null && room.phase === "lobby") {
+          if (msg.view === null && ["lobby", "draft"].includes(room.phase)) {
             return enqueue(() => {
               if (msg.rev < revision || (msg.rev === revision && match)) return;
-              const changing = experience?.phase !== "lobby";
+              const changing = experience?.phase !== room.phase;
               revision = msg.rev;
               experience = room;
               if (!roomCommand(roomIntent, room)) roomIntent = null;
@@ -1063,13 +1150,15 @@ function connectRoom(code, recovery) {
               checkpointRoom();
               roomUI();
               showConnection();
-              const installed = guestSync.install(msg, room.id);
+              const installed = guestSync.install(msg, syncId());
               if (installed) void sendRequired(session, { type: "sync-ack", ...installed });
             });
           }
           let next;
           try { next = readView(msg.view); } catch { return; }
-          if (!next.matchId || next.matchId !== room.current ||
+          if (next.variant !== room.settings.expansion?.variant ||
+              next.capacity !== room.settings.expansion?.capacity ||
+              !next.matchId || next.matchId !== room.current ||
               (next.phase === "end" ? room.phase !== "result" : room.phase !== "match")) return;
           return enqueue(() => {
             if (
@@ -1304,6 +1393,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function menu() {
+  workshopScene = null;
   practice = null;
   campaignView = null;
   abortPresentation();
@@ -1323,7 +1413,8 @@ function menu() {
       ["shared", "Pass &amp; Play", "Two players on one device"],
       ["solo", "Singleplayer", "Choose a robotic opponent"],
       ["campaign", "Campaign", "Restore five isolated relay facilities"],
-      ["mastery", "Mastery", "Challenges, tutorial and item reference"],
+      ["mastery", "Mastery", "Official challenges and item reference"],
+      ["workshop", "Workshop", "Create, share or play a scenario"],
     ]
       .map(([op, title, desc], i) =>
         btn(
@@ -1339,12 +1430,63 @@ function menu() {
       .join("") +
     '</nav><nav class="utilities" aria-label="Game utilities">' +
     btn("help", "How to play") +
-    btn("lifetime", "Statistics") +
+    btn("analytics", "Analytics") +
+    btn("progression", "Progression") +
     btn("match-history", "Match History") +
     btn("settings", "Settings") +
     "</nav></section>";
 }
 
+function officialProgress() {
+  const story = campaignSummary(campaign.progress);
+  const study = (masterySave ?? masteryStore(statsStorage)).progress;
+  return { campaign: story.completed + "/" + missions.length,
+    campaignComplete: story.completed === missions.length,
+    stars: Object.values(study.best).reduce((sum, value) => sum + value, 0) };
+}
+async function openInsights(page) {
+  const before = main.firstElementChild;
+  try {
+    insightsView ??= await import("./expansion-insights-view.js?v=expansion1");
+    if (before !== main.firstElementChild) return;
+    if (page === "progression") showProgression();
+    else showAnalytics();
+  } catch { toast("Analytics could not load."); }
+}
+function showProgression() {
+  expansionProgress.ingest(histories.list());
+  main.innerHTML = insightsView.renderProgression(expansionProgress.read(), officialProgress(), btn);
+  focusPanel();
+}
+function showAnalytics(focused) {
+  main.innerHTML = insightsView.renderAnalytics(histories.list(), analyticsFilters, btn);
+  for (const key of ["mode", "variant"]) {
+    const filter = $("#analytics-" + key);
+    filter.onchange = () => { analyticsFilters[key] = filter.value; showAnalytics(key); };
+  }
+  if (focused) $("#analytics-" + focused).focus();
+  else focusPanel();
+}
+async function showWorkshop() {
+  const before = main.firstElementChild;
+  try {
+    if (!workshop) {
+      const { createWorkshopPanel } = await import("./workshop-panel.js?v=expansion1");
+      if (main.firstElementChild !== before) return;
+      workshop = createWorkshopPanel(main, statsStorage, {
+        focus: focusPanel,
+        scene(view) {
+          workshopScene = view;
+          presentScene(view);
+        },
+        saveResult: (attempt) => expansionProgress.workshop(attempt),
+        getSolution: (scenario) => expansionProgress.solution(scenario),
+        download: downloadJson,
+      });
+    }
+    workshop.open();
+  } catch { toast("Workshop could not load."); }
+}
 function masteryPage() {
   modal.close();
   if (match?.mastery) {
@@ -1727,7 +1869,7 @@ async function openReplay(record, analysis = false) {
     return;
   const origin = main.firstElementChild;
   let mountReplay;
-  try { ({ mountReplay } = await import("./replay-view.js?v=recovery-refills")); }
+  try { ({ mountReplay } = await import("./replay-view.js?v=expansion1")); }
   catch { toast("Replay could not load. Try again."); return; }
   if (replay || main.firstElementChild !== origin || (match && match.phase !== "end")) return;
   const fromResult = !!main.querySelector(".match-result");
@@ -1795,6 +1937,7 @@ const difficultyChoices = [
   ["Easy", "Considers likely outcomes. Uses at most one item per turn."],
   ["Medium", "Plans simple combinations with up to two items per turn."],
   ["Hard", "Looks further ahead and uses the full match item limit."],
+  ["Expert", "Plans longer combinations and carries forward its own confirmed pulse evidence."],
 ];
 const distributionChoices = [
   ["balanced", "Close to half Clear and half Surge."],
@@ -1955,6 +2098,7 @@ function entry(op) {
   const editing = op === "room-edit";
   const hosting = op === "relay" || (editing && !!link);
   const shared = op === "shared" || hosting || editing;
+  const mode = hosting ? "online" : shared ? "shared" : "solo";
   if (hosting)
     popup(
       editing ? "Lobby settings" : "Host with relay",
@@ -1962,7 +2106,8 @@ function entry(op) {
         matchOptions(true)
           .replace("Player 1", "Host")
           .replace("Player 2", "Guest") +
-        '<div class="form-footer"><button class="hot">' + (editing ? "Apply settings" : "Create room") + "</button></div></form>",
+        rulesEditorMarkup(mode) +
+        '<div class="form-footer"><p id="setup-status" role="alert"></p><button class="hot">' + (editing ? "Apply settings" : "Create room") + "</button></div></form>",
     );
   else
     popup(
@@ -1988,6 +2133,7 @@ function entry(op) {
               "Medium",
             )) +
         matchOptions(shared) +
+        rulesEditorMarkup(mode) +
         '<div class="form-footer"><p id="setup-status" role="alert"></p><button class="hot">' + (editing ? "Apply settings" : "Start game") + "</button></div></form>",
     );
   let savedPresets = loadPresets(statsStorage);
@@ -2146,8 +2292,36 @@ function entry(op) {
     refreshPresets("Custom");
     status("Preset deleted. Current settings are unchanged.");
   };
-  $("form").onsubmit = (e) => {
+  const form = modal.querySelector(".match-form");
+  const basic = () => ({
+    environmentChoice: getSetting("environment"),
+    max: Number($("#health").value),
+    startItems: Number($("#initial").value),
+    refill: $("#refill").value === "auto" ? null : Number($("#refill").value),
+    roundSize: $("#size").value === "auto" ? null : Number($("#size").value),
+    pulseDistribution: getSetting("distribution"),
+    firstTurn: $("#starter").value,
+    itemLimit: $("#limit").value === "all" ? null : Number($("#limit").value),
+    format: Number($("#series-format")?.value ?? 1),
+  });
+  const editor = bindRulesEditor(form, statsStorage, mode, basic, (rules) => {
+    const values = {
+      health: rules.max, initial: rules.startItems, refill: rules.refill ?? "auto",
+      size: rules.roundSize ?? "auto", starter: rules.firstTurn, limit: rules.itemLimit ?? "all",
+      environment: rules.environmentChoice, distribution: rules.pulseDistribution, "series-format": rules.format,
+    };
+    for (const [key, value] of Object.entries(values))
+      if (key !== "series-format" || shared) setSetting(key, String(value));
+    markCustom();
+    updateEnvironmentPreview();
+  }, downloadJson);
+  if (editing) editor.apply(experience.settings, experience.settings.expansion?.name);
+  form.addEventListener("change", () => editor.feedback());
+  form.onsubmit = (e) => {
     e.preventDefault();
+    const rules = editor.current();
+    const warning = rulesError(rules, mode);
+    if (warning) { $("#setup-status").textContent = warning; return; }
     const a = hosting ? "Host" : $("#first").value.trim();
     const opponentChoice = shared ? null : $("#opponent").value;
     const opponent = shared ? null : selectOpponent(opponentChoice);
@@ -2167,16 +2341,7 @@ function entry(op) {
     const setup = {
       ...(opponent ? { opponent, opponentChoice } : {}),
       difficulty: shared ? null : getSetting("difficulty"),
-      environmentChoice: getSetting("environment"),
-      max: Number($("#health").value),
-      startItems: Number($("#initial").value),
-      refill: $("#refill").value === "auto" ? null : Number($("#refill").value),
-      roundSize: $("#size").value === "auto" ? null : Number($("#size").value),
-      pulseDistribution: getSetting("distribution"),
-      firstTurn: $("#starter").value,
-      itemLimit:
-        $("#limit").value === "all" ? null : Number($("#limit").value),
-      format: Number($("#series-format")?.value ?? 1),
+      ...rules,
       shared: shared && !hosting,
       online: hosting,
       players: [
@@ -2185,6 +2350,7 @@ function entry(op) {
       ],
     };
     modal.close();
+    modal.replaceChildren();
     if (editing) {
       if (link && (!link.host || !connected())) return;
       if (setRules(experience, setup)) experienceChanged();
@@ -2201,10 +2367,11 @@ function entry(op) {
     restart();
   };
 }
-function restart(id) {
+function restart(id, initial) {
+  match.analyticsEnabled = true;
   rerollEnvironment(match);
   rerollOpponent(match);
-  start(match, { matchId: id, initial: missionById.get(match.campaign?.mission)?.initial });
+  start(match, { matchId: id, initial: initial ?? missionById.get(match.campaign?.mission)?.initial });
   beginHistory(match);
   if (link?.host) {
     revision++;
@@ -2305,6 +2472,7 @@ function matchView(r) {
           hp: x.hp,
           shield: x.shield,
         })),
+        ...(r.expansion ? { variant: r.expansion.variant, capacity: r.expansion.capacity, variantState: publicVariant(r) } : {}),
         bad: r.pulses.filter(Boolean).length,
         total: r.pulses.length,
       };
@@ -2451,6 +2619,16 @@ function itemSummary(g) {
     "</tbody></table></details>"
   );
 }
+function variantBanner(g) {
+  if (!g.variant || g.variant === "classic") return "";
+  const state = g.variantState;
+  const status = g.variant === "stock" ? state.reserve + " modules left in the reserve" :
+    g.variant === "adaptive" ? state.condition + " · Next round " + state.nextCondition +
+      " (" + state.nextRefill + " refill)" :
+    g.variant === "mirror" ? "Shared opening kit" : "Drafted opening kits";
+  return '<p class="variant-banner"><strong>' + variants[g.variant].name +
+    '</strong> · ' + status + '</p>';
+}
 function draw(g) {
   const room = g.experienceView ?? experience;
   const mission = missionById.get(g.campaign?.mission);
@@ -2549,6 +2727,7 @@ function draw(g) {
     (link ? '<p class="connection-notice" role="status" hidden></p>' : "") +
     (!end ? '<p class="action-feedback" role="status"></p>' : "") +
     scoreLine(room, g.players.map((p) => p.name)) +
+    variantBanner(g) +
     (g.mastery ? masteryUI.drillBrief(practice, btn) : "") +
     (end && !g.shared && !mission
       ? '<p class="result-winner">' + g.winner + " kept their grid online.</p>"
@@ -2629,6 +2808,19 @@ document.onclick = async (e) => {
     } else if (setReady(experience, seat, next, experience.epoch)) experienceChanged();
     return;
   }
+  if (op === "draft-pick" && experience?.phase === "draft") {
+    if ((link && !connected()) || roomIntent) return;
+    const cmd = { type: "draft-pick", item: id, step: experience.draft.picks.length,
+      matchId: experience.current, epoch: experience.epoch };
+    if (!link) acceptDraftPick(draftTurn(experience.draft), cmd);
+    else if (link.host) acceptDraftPick(0, cmd);
+    else if (roomCommand(cmd, experience)) {
+      roomIntent = cmd;
+      showConnection();
+      dispatchRoomIntent();
+    }
+    return;
+  }
   if (op === "room-start") return startExperienceMatch();
   if (op === "room-settings" && experience?.phase === "lobby" && !rulesLocked(experience))
     return entry("room-edit");
@@ -2663,6 +2855,15 @@ document.onclick = async (e) => {
   if (op === "cancel") {
     menu();
     focusPanel();
+    return;
+  }
+  if (op === "workshop") return showWorkshop();
+  if (op === "analytics" || op === "progression") return openInsights(op);
+  if (op === "accent") {
+    if (expansionProgress.selectAccent(id, achievements(expansionProgress.read(), officialProgress()))) {
+      document.documentElement.dataset.accent = id;
+      showProgression();
+    }
     return;
   }
   if (op === "lifetime") return lifetimePage();
