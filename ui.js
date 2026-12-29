@@ -3,7 +3,7 @@ import { masteryStore } from "./mastery-progress.js?v=recovery-refills";
 import { readExpansion, rulesError, variants } from "./expansion-rules.js?v=expansion1";
 import { draftAvailability, draftHands, draftTurn, publicVariant, validSupply } from "./expansion-variants.js?v=expansion1";
 import { bindRulesEditor, rulesEditorMarkup } from "./expansion-editor.js?v=expansion1";
-import { canSubmit, patchChildren, presentationPace, presentationQueue } from "./gameplay-presentation.js?v=experience1";
+import { canSubmit, initialPresentationPace, patchChildren, presentationPace, presentationQueue } from "./gameplay-presentation.js?v=cinematic-restore1";
 import {
   applyDraftPick, beginExperienceMatch, createExperience, finishDraft, finishExperienceMatch, formatName, formats,
   pacing, reactionGate, reactions, readExperience, resetSeries, returnToRoom, roomCommand, rulesLocked,
@@ -159,7 +159,8 @@ for (const key of Object.keys(o)) {
         : saved[key];
 }
 o["Graphics quality"] = graphicsQuality(saved);
-if (!pacing.includes(o["Gameplay pacing"])) o["Gameplay pacing"] = "Cinematic";
+o["Gameplay pacing"] = initialPresentationPace(saved);
+o.cinematicPresentationRevision = 1;
 if (matchMedia("(prefers-reduced-motion)").matches) o["Reduced motion"] = true;
 let scene,
   game,
@@ -264,6 +265,7 @@ const presentation = presentationQueue(
     showConnection();
     scheduleRematch();
   },
+  () => o["Gameplay pacing"] === "Cinematic" && !o["Reduced motion"] ? 8 : 2,
 );
 function abortPresentation() {
   const active = [itemController, pulseController, roundController];
@@ -304,6 +306,12 @@ async function showItem(item, current) {
   main.setAttribute("aria-busy", "true");
   $("output").textContent = "";
   const near = actor.id === previous.you;
+  // As in the original mobile presentation, bring the relay scene into view
+  // before a local item animation, then return to the player’s controls.
+  const top = scrollY;
+  const focusAnimation = near && visualPace().speed === 1 &&
+    !o["Reduced motion"] && innerWidth <= 900 && top > 0;
+  if (focusAnimation) window.scrollTo(0, 0);
   const guest = !!link && !link.host;
   const peek =
     near && !current.covered ? (guest ? current.peek : actor.peek) : null;
@@ -366,6 +374,7 @@ async function showItem(item, current) {
       if (match?.matchId === current.matchId) {
         if (!arrived) render(true, true, current);
         if (!link) scheduleBot(current);
+        if (focusAnimation && !match.covered && scrollY === 0) window.scrollTo(0, top);
       }
     }
   }

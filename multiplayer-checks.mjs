@@ -20,6 +20,7 @@ import {
 } from "./multiplayer-experience.js";
 import {
   canSubmit,
+  initialPresentationPace,
   presentationPace,
   presentationQueue,
 } from "./gameplay-presentation.js";
@@ -261,6 +262,36 @@ test("presentation queue keeps current and two recent frames, then clears on int
   queue.push(5);
   await actionTick();
   assert.deepEqual(shown, [1, 3, 5]);
+  queue.clear();
+});
+
+test("original cinematic pacing is restored once and respects later preferences", () => {
+  assert.equal(initialPresentationPace({}), "Cinematic");
+  assert.equal(initialPresentationPace({ "Gameplay pacing": "Standard" }), "Cinematic");
+  assert.equal(initialPresentationPace({ "Gameplay pacing": "Standard", cinematicPresentationRevision: 1 }), "Standard");
+  assert.equal(initialPresentationPace({ "Gameplay pacing": "Rapid" }), "Rapid");
+  assert.equal(initialPresentationPace({ "Gameplay pacing": "Cinematic" }), "Cinematic");
+  assert.equal(initialPresentationPace({ "Gameplay pacing": "invalid" }), "Cinematic");
+});
+
+test("cinematic presentation retains a complete ordinary action sequence in order", async () => {
+  const shown = [], releases = [];
+  const queue = presentationQueue((frame, signal) => {
+    shown.push(frame);
+    return new Promise(resolve => {
+      signal.addEventListener("abort", resolve, { once: true });
+      releases.push(resolve);
+    });
+  }, () => {}, () => 8);
+  queue.push(0);
+  await actionTick();
+  for (let i = 1; i <= 8; i++) queue.push(i);
+  for (let i = 0; i < 9; i++) {
+    releases.shift()();
+    await actionTick();
+  }
+  assert.deepEqual(shown, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(queue.busy, false);
   queue.clear();
 });
 
