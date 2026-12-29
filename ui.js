@@ -1,4 +1,13 @@
-import { relayTimings } from "./relay.js?v=recovery-refills";
+import { canSubmit, patchChildren, presentationPace, presentationQueue } from "./gameplay-presentation.js?v=experience1";
+import {
+  beginExperienceMatch, createExperience, finishExperienceMatch, formatName, formats,
+  pacing, reactionGate, reactions, readExperience, resetSeries, returnToRoom, roomCommand, rulesLocked,
+  seriesWinner, setReady, setRules, summarizeMatch,
+} from "./multiplayer-experience.js?v=experience1";
+import {
+  matchReport, roomPreview, scoreLine, seriesReport, sessionReport,
+} from "./multiplayer-view.js?v=experience1";
+import { relayTimings } from "./relay.js?v=experience1";
 import { clueText, spectrumMask } from "./intel.js?v=item-engine";
 import { chapters, chapterById, missionById } from "./campaign-data.js?v=campaign1";
 import { campaignStore, evaluateMission, nextMission, validateCampaign, unlocked } from "./campaign-progress.js?v=campaign1";
@@ -22,7 +31,7 @@ import {
   detailedMarkup,
   paintWinChart,
 } from "./history-view.js?v=competitive3";
-import { room, guestView, readView, validCode } from "./online.js?v=recovery-refills";
+import { room, guestView, readView, validCode } from "./online.js?v=experience1";
 import {
   applyGuestMove,
   guestRecovery,
@@ -35,14 +44,14 @@ import {
   validAck,
   validMove,
   validTicket,
-} from "./online-session.js?v=recovery-refills";
+} from "./online-session.js?v=experience1";
 import { createMotion } from "./motion.js?v=env1-shutters";
 import { decisionNotebook, observeDecision, validateObservation } from "./decision-notes.js?v=mastery1";
 import { itemVisual } from "./item-visual.js?v=item-engine";
 import { receivedItem } from "./item-cues.js?v=item-engine";
 import { start, act, bot } from "./game.js?v=competitive3";
 import { help, itemRarity, turnPanel } from "./turn.js?v=recovery-refills";
-import { pulseVisual } from "./pulse.js?v=replay1";
+import { pulseVisual } from "./pulse.js?v=experience1";
 import { audio, sound, pulseSound } from "./audio.js?v=replay1";
 import {
   emptyLifetime,
@@ -83,6 +92,8 @@ let statsSaved = !!statsStorage;
 
 function recordCompletion(r) {
   if (r?.phase !== "end" || r.mastery) return;
+  if ((!link || link.host) && experience?.phase === "match" && r.history)
+    finishExperienceMatch(experience, summarizeMatch(r.history));
   if (!r.shared) decisions.finish(r.matchId, link && !link.host ? 1 : 0);
   if (r.history && r.matchId !== lastSavedMatch) {
     lastSavedMatch = r.matchId;
@@ -124,6 +135,8 @@ const o = {
   Grain: true,
   CRT: true,
   "Cinematic round transitions": true,
+  "Gameplay pacing": "Standard",
+  "Receive reactions": true,
   "Reduced motion": matchMedia("(prefers-reduced-motion)").matches,
   "Low performance": false,
 };
@@ -136,6 +149,7 @@ for (const key of Object.keys(o)) {
         : saved[key];
 }
 o["Graphics quality"] = graphicsQuality(saved);
+if (!pacing.includes(o["Gameplay pacing"])) o["Gameplay pacing"] = "Standard";
 if (matchMedia("(prefers-reduced-motion)").matches) o["Reduced motion"] = true;
 let scene,
   game,
@@ -213,33 +227,73 @@ const btn = (op, label, cls = "", id = "", off = false) =>
 let match,
   botTimer,
   itemController,
+  pulseController,
   roundController,
   animating = false;
 const screen = document.createElement("div");
 screen.id = "impact";
 screen.setAttribute("role", "status");
 document.body.append(screen);
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function settle(ms, signal) {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+const visualPace = () => presentationPace(o["Gameplay pacing"], !!experience);
+const presentation = presentationQueue(
+  (frame) => frame.matchId === match?.matchId && resolveTurn(frame),
+  (failed) => {
+    if (failed?.matchId === match?.matchId && match) render(true);
+    showConnection();
+    scheduleRematch();
+  },
+);
+function abortPresentation() {
+  const active = [itemController, pulseController, roundController];
+  itemController = pulseController = roundController = null;
+  for (const controller of active) controller?.abort();
+  animating = false;
+  presentation.clear();
+  main.inert = false;
+  screen.replaceChildren();
+  screen.className = "";
+}
+function queuePresentation() {
+  const { history, ...frame } = match;
+  frame.players = frame.players.map((player) => ({
+    ...player, ...(player.hand ? { hand: [...player.hand] } : {}),
+  }));
+  frame.hand = frame.hand?.slice();
+  frame.pulses = frame.pulses?.slice();
+  frame.used = frame.used.slice();
+  frame.experienceView = { ...experience, results: experience.results.slice() };
+  match.item = match.effect = null;
+  presentation.push(frame);
+}
 function icon(name) {
   return "./assets/" + name.toLowerCase().replaceAll(" ", "-") + ".png";
 }
-async function showItem(item) {
-  const current = match,
-    previous = game;
+async function showItem(item, current) {
+  const previous = game;
   const actor = current.players.find((player) => player.name === item.actor);
-  if (!actor || !previous) return render();
+  if (!actor || !previous) return render(false, false, current);
   const controller = new AbortController();
   itemController?.abort();
   itemController = controller;
   animating = true;
+  showConnection();
   cancelHold();
   clearTimeout(timer);
   main.setAttribute("aria-busy", "true");
   $("output").textContent = "";
   const near = actor.id === previous.you;
-  const top = scrollY;
-  if (near && !o["Reduced motion"] && innerWidth <= 900 && top)
-    window.scrollTo(0, 0);
   const guest = !!link && !link.host;
   const peek =
     near && !current.covered ? (guest ? current.peek : actor.peek) : null;
@@ -278,7 +332,8 @@ async function showItem(item) {
       o,
       {
         signal: controller.signal,
-        active: () => match === current,
+        speed: visualPace().speed,
+        active: () => itemController === controller && match?.matchId === current.matchId,
         reveal() {
           sound(o, true, { signal: controller.signal });
           if (current.opponent)
@@ -288,7 +343,7 @@ async function showItem(item) {
         },
         arrive() {
           arrived = true;
-          render(true, true);
+          render(true, true, current);
         },
       },
     );
@@ -298,82 +353,89 @@ async function showItem(item) {
       main.removeAttribute("aria-busy");
       animating = false;
       showConnection();
-      if (match === current) {
-        if (!arrived) render(true, true);
-        scheduleBot(current);
-        if (near && !match.covered && top) window.scrollTo(0, top);
+      if (match?.matchId === current.matchId) {
+        if (!arrived) render(true, true, current);
+        if (!link) scheduleBot(current);
       }
     }
   }
 }
 
-async function resolveTurn() {
+async function resolveTurn(current = match) {
   recordCompletion(match);
-  if (match.item) {
-    const item = match.item;
-    match.item = null;
-    return showItem(item);
+  if (current.item) {
+    const item = current.item;
+    current.item = null;
+    return showItem(item, current);
   }
-  const hit = match.effect;
-  if (!hit) return showRoundOrRender();
-  delete match.effect;
+  const hit = current.effect;
+  if (!hit) return showRoundOrRender(false, current);
+  delete current.effect;
+  const controller = new AbortController();
+  pulseController = controller;
   animating = true;
+  showConnection();
   cancelHold();
-  modal.close();
   main.setAttribute("aria-busy", "true");
-  const routedMatch = match;
-  const target = match.players.find((p) => p.id === hit.grid);
-  const near = hit.grid === game.you;
-  await pulseVisual(screen, scene, near, hit, o, {
-    active: () => match === routedMatch,
-    charge: () => pulseSound(o, hit, "charge"),
-    launch: () => pulseSound(o, hit, "launch"),
-    impact() {
-      pulseSound(o, hit, "impact");
-      if (match.opponent && hit.surge)
-        scene?.react?.(hit.loss ? "hit" : "shield");
-      const seat = main.querySelector('[data-grid="' + hit.grid + '"]');
-      const power = seat?.querySelector(".grid-power");
-      if (power) {
-        // Refill counts become visible with the delivery, after the previous pulse.
-        const before = game.players.find((p) => p.id === hit.grid);
-        power.textContent = powerLabel({ ...target, count: before?.count ?? target.count }, match.max);
-      }
-      const gauge = seat?.querySelector(".power-gauge");
-      if (gauge) gauge.innerHTML = powerSegments(target.hp, match.max);
-      if (hit.surge && !hit.loss) {
-        scene?.consumeShield?.(near);
-        seat?.querySelector(".grid-shield")?.remove();
-      }
-      const result = document.createElement("strong");
-      result.className = "signal-result";
-      const heading = document.createElement("span");
-      heading.className = "signal-heading";
-      heading.textContent = hit.loss
-        ? "SURGE — DANGEROUS"
-        : hit.surge
-          ? "SHIELD — BLOCKED"
-          : "CLEAR — SAFE";
-      const detail = document.createElement("span");
-      detail.className = "signal-detail";
-      detail.textContent =
-        (near ? "Your grid" : "Opponent’s grid") +
-        " · " +
-        (hit.amplified ? "Amplified · " : "") +
-        (hit.loss ? "−" + hit.loss + " power" : "No power lost");
-      result.append(heading, detail);
-      screen.append(result);
-    },
-  });
-  if (match !== routedMatch) return;
-  // Give players a little longer to read the result without slowing the pulse itself.
-  await delay(300);
-  if (match !== routedMatch) return;
-  screen.replaceChildren();
-  screen.className = "";
-  main.removeAttribute("aria-busy");
-  animating = false;
-  return showRoundOrRender(true);
+  const target = current.players.find((p) => p.id === hit.grid);
+  const near = hit.grid === (game?.you ?? matchView(current).you);
+  const { speed, settle: pause } = visualPace();
+  try {
+    await pulseVisual(screen, scene, near, hit, o, {
+      signal: controller.signal,
+      speed,
+      active: () => pulseController === controller && match?.matchId === current.matchId,
+      charge: () => pulseSound(o, hit, "charge"),
+      launch: () => pulseSound(o, hit, "launch"),
+      impact() {
+        pulseSound(o, hit, "impact");
+        if (current.opponent && hit.surge)
+          scene?.react?.(hit.loss ? "hit" : "shield");
+        const seat = main.querySelector('[data-grid="' + hit.grid + '"]');
+        const power = seat?.querySelector(".grid-power");
+        if (power) {
+          // Refill counts become visible with the delivery, after the previous pulse.
+          const before = game?.players.find((p) => p.id === hit.grid);
+          power.textContent = powerLabel({ ...target, count: before?.count ?? target.count }, current.max);
+        }
+        const gauge = seat?.querySelector(".power-gauge");
+        if (gauge) [...gauge.children].forEach((pip, i) => pip.classList.toggle("filled", i < target.hp));
+        if (hit.surge && !hit.loss) {
+          scene?.consumeShield?.(near);
+          seat?.querySelector(".grid-shield")?.remove();
+        }
+        const result = document.createElement("strong");
+        result.className = "signal-result";
+        const heading = document.createElement("span");
+        heading.className = "signal-heading";
+        heading.textContent = hit.loss
+          ? "SURGE — DANGEROUS"
+          : hit.surge
+            ? "SHIELD — BLOCKED"
+            : "CLEAR — SAFE";
+        const detail = document.createElement("span");
+        detail.className = "signal-detail";
+        detail.textContent =
+          (near ? "Your grid" : "Opponent’s grid") +
+          " · " +
+          (hit.amplified ? "Amplified · " : "") +
+          (hit.loss ? "−" + hit.loss + " power" : "No power lost");
+        result.append(heading, detail);
+        screen.append(result);
+      },
+    });
+    await settle(pause, controller.signal);
+  } finally {
+    if (pulseController === controller) {
+      pulseController = null;
+      screen.replaceChildren();
+      screen.className = "";
+      animating = false;
+      showConnection();
+    }
+  }
+  if (controller.signal.aborted || match?.matchId !== current.matchId) return;
+  return showRoundOrRender(true, current);
 }
 
 let revision = 0,
@@ -397,6 +459,7 @@ let revision = 0,
   syncSentAt = 0,
   promptSentAt = 0,
   moveSentAt = 0;
+let experience = null, roomIntent = null, sentReaction = reactionGate(), receivedReaction = reactionGate();
 let tabStorage;
 try {
   tabStorage = window.sessionStorage;
@@ -406,9 +469,106 @@ const transportReady = () => connection === "Connected";
 const syncPaused = () =>
   link?.host
     ? !!(hostBarrier || hostUpdate)
-    : !!guestSync?.ticket || !guestSnapshot;
+    : !!guestSync?.ticket || (!guestSnapshot && !experience);
 const connected = () => transportReady() && !syncPaused();
 const confirmationDelay = 12_000;
+const syncId = () => match?.matchId ?? experience?.id;
+const roomNames = () => link ? ["Host", "Guest"] : localNames;
+let localNames = ["Player 1", "Player 2"];
+
+function experienceNames() {
+  return match?.players.map((player) => player.name) ?? roomNames();
+}
+function roomUI() {
+  if (experience?.phase !== "lobby") return;
+  if (!main.querySelector(".shared-room")) {
+    modal.close();
+    main.innerHTML = '<section class="terminal panel shared-room"><small class="terminal-label">' +
+      (link ? "Online 1v1" : "Pass &amp; Play") + '</small><h2>Relay lobby</h2>' +
+      '<p class="room-status" role="status"></p><div class="room-seats"></div>' +
+      '<dl class="room-rules" aria-label="Match settings"></dl>' +
+      '<div class="room-reports"></div><div class="room-controls">' +
+      btn("room-ready", "Ready", "hot", "0") +
+      (!link ? btn("room-ready", "Player 2 ready", "", "1") : "") +
+      (!link || link.host ? btn("room-start", "Start match", "hot") +
+        btn("room-settings", "Match settings") + btn("room-series-reset", "New series") : "") +
+      btn("settings", "Local settings") + (link ? btn("room-reactions", "Send reaction") : "") + btn("cancel", "Leave room") +
+      '</div></section>';
+    window.scrollTo(0, 0);
+    focusPanel();
+  }
+  updateRoomUI();
+}
+function updateRoomUI() {
+  const panel = main.querySelector(".shared-room");
+  if (!panel || experience?.phase !== "lobby") return;
+  const names = roomNames();
+  const ready = !link || connected();
+  const owner = !link || link.host;
+  const complete = seriesWinner(experience) !== null;
+  const replace = (selector, html) => {
+    const node = panel.querySelector(selector);
+    if (node.dataset.content !== html) {
+      node.dataset.content = html;
+      node.innerHTML = html;
+    }
+  };
+  replace(".room-seats", names.map((name, seat) =>
+    '<div><strong>' + name + '</strong><span>' +
+    (link && !ready ? (seat === Number(!link.host) ? "This device" : connection) : "Connected") +
+    ' · ' + (experience.ready[seat] ? "Ready" : "Not ready") + '</span></div>').join(""));
+  replace(".room-rules", roomPreview(experience.settings, names));
+  replace(".room-reports", scoreLine(experience, names) + seriesReport(experience, names) + sessionReport(experience, names));
+  const status = panel.querySelector(".room-status");
+  const text = !ready ? "Waiting for the relay to synchronise the lobby." :
+    roomIntent ? "Waiting for host confirmation." : complete ? "Series complete. The host can start a new series." :
+    experience.ready.every(Boolean) ? "Both players are ready." :
+    "Confirm the settings to get ready. The host starts the match.";
+  if (status.textContent !== text) status.textContent = text;
+  for (const button of panel.querySelectorAll('[data-op="room-ready"]')) {
+    const seat = link ? Number(!link.host) : Number(button.dataset.id);
+    const checked = experience.ready[seat];
+    button.textContent = (link ? "" : names[seat] + " · ") + (checked ? "Unready" : "Ready");
+    button.setAttribute("aria-pressed", checked);
+    button.disabled = !ready || !!roomIntent || complete;
+  }
+  if (!owner) return;
+  panel.querySelector('[data-op="room-start"]').disabled =
+    !ready || complete || !experience.ready.every(Boolean);
+  panel.querySelector('[data-op="room-settings"]').disabled = !ready || rulesLocked(experience);
+  const reset = panel.querySelector('[data-op="room-series-reset"]');
+  reset.hidden = !experience.results.length;
+  reset.disabled = !ready;
+}
+function experienceChanged() {
+  if (link?.host) {
+    revision++;
+    publishState();
+  }
+  roomUI();
+}
+function showExperienceLobby() {
+  if (!returnToRoom(experience)) return;
+  match = game = null;
+  stopReplay();
+  presentScene();
+  experienceChanged();
+}
+function startExperienceMatch() {
+  if (link && (!link.host || !connected())) return;
+  const id = crypto.randomUUID().replaceAll("-", "");
+  if (!beginExperienceMatch(experience, id)) return;
+  const settings = experience.settings;
+  const names = roomNames();
+  const previous = experience.previousStarter;
+  match = {
+    ...settings, online: !!link, shared: !link, difficulty: null,
+    ...(previous !== null ? { phase: "end", startingSeat: previous ? "two" : "one" } : {}),
+    itemLimit: settings.itemLimit ?? Infinity,
+    players: names.map((name, i) => ({ name, id: i ? "two" : "one", ai: false })),
+  };
+  return restart(id);
+}
 
 function sendRequired(session, message) {
   const delivery = session.send(message);
@@ -433,6 +593,22 @@ function requestGuestSync(renew = false) {
   }
 }
 
+function dispatchRoomIntent() {
+  if (!link || link.host || !connected() || !roomIntent) return;
+  const command = roomCommand(roomIntent, experience);
+  if (!command) {
+    roomIntent = null;
+    checkpointRoom();
+    showConnection();
+    return;
+  }
+  const session = link;
+  roomIntent.started = Date.now();
+  checkpointRoom();
+  void session.send(command).then((sent) => {
+    if (!sent && link === session) requestGuestSync();
+  });
+}
 function dispatchGuestMove() {
   const session = link,
     command = guestMove;
@@ -468,6 +644,7 @@ function watchOnline(session) {
   )
     return session.failDelivery();
   if (!transportReady()) return;
+  if (roomIntent && now - roomIntent.started >= confirmationDelay) requestGuestSync();
   if (session.host) promptGuestSync();
   else if (
     guestSync.ticket ||
@@ -477,13 +654,17 @@ function watchOnline(session) {
 }
 
 function showConnection() {
-  if (!link) return;
+  const presenting = animating || presentation.busy;
+  if (!link) {
+    updateActionControls(presenting, false);
+    return;
+  }
   const synchronising = transportReady() && syncPaused();
   const { awaiting, busy } = onlineControls(
     transportReady(),
     syncPaused(),
-    pending,
-    animating,
+    pending || !!roomIntent,
+    presenting,
   );
   if (
     awaiting &&
@@ -491,17 +672,18 @@ function showConnection() {
   )
     waitingSince ??= Date.now();
   else waitingSince = null;
-  if (busy) main.setAttribute("aria-busy", "true");
-  else main.removeAttribute("aria-busy");
   const label = synchronising
-    ? "Synchronising match"
+    ? (experience?.phase === "lobby" ? "Synchronising lobby" : "Synchronising match")
     : pending && connected() && !link.host
       ? "Waiting for host"
       : connection;
-  $("#status").textContent = label + " · " + (link.host ? "Host" : "Guest");
+  const status = $("#status");
+  const nextStatus = label + " · " + (link.host ? "Host" : "Guest");
+  if (status.textContent !== nextStatus) status.textContent = nextStatus;
+  updateRoomUI();
   const notice = $(".connection-notice");
   if (notice) {
-    notice.textContent = !transportReady()
+    const message = !transportReady()
       ? "Game actions are paused while the relay reconnects."
       : synchronising
         ? "Waiting for both grids to confirm the match state."
@@ -512,21 +694,29 @@ function showConnection() {
             : rematchId
               ? "Starting the rematch…"
               : "";
-    notice.hidden = !notice.textContent;
+    if (notice.textContent !== message) notice.textContent = message;
+    notice.hidden = !message;
+  }
+  updateActionControls(busy, Boolean(historyFlow || rematchId));
+}
+
+function updateActionControls(busy, betweenMatches) {
+  if (busy !== main.hasAttribute("aria-busy")) {
+    if (busy) main.setAttribute("aria-busy", "true");
+    else main.removeAttribute("aria-busy");
+  }
+  const feedback = main.querySelector(".action-feedback");
+  if (feedback) {
+    const text = pending ? "Action submitted" : animating || presentation.busy ? "Resolving action" : "";
+    if (feedback.textContent !== text) feedback.textContent = text;
   }
   for (const button of main.querySelectorAll(
-    '[data-op="give"],[data-op="play"],[data-op="pick"],[data-op="reset"]',
+    '[data-op="give"],[data-op="play"],[data-op="pick"],[data-op="reset"],[data-op="room-return"]',
   )) {
-    const lock =
-      busy ||
-      (button.dataset.op === "reset" && Boolean(historyFlow || rematchId));
-    if (lock && !button.disabled) {
-      button.disabled = true;
-      button.dataset.connectionLock = "true";
-    } else if (!lock && button.dataset.connectionLock) {
-      delete button.dataset.connectionLock;
-      button.disabled = false;
-    }
+    const lock = busy || (betweenMatches && ["reset", "room-return"].includes(button.dataset.op));
+    const locked = lock && !button.disabled;
+    if (locked && !button.hasAttribute("aria-disabled")) button.setAttribute("aria-disabled", "true");
+    else if (!locked && button.hasAttribute("aria-disabled")) button.removeAttribute("aria-disabled");
   }
 }
 
@@ -536,7 +726,7 @@ function scheduleRematch() {
     !rematchId ||
     rematchScheduled ||
     !connected() ||
-    animating ||
+    animating || presentation.busy ||
     historyFlow
   )
     return;
@@ -546,19 +736,17 @@ function scheduleRematch() {
     if (!connected() || historyFlow) return;
     const current = rematchId === match?.matchId && match?.phase === "end";
     rematchId = null;
-    if (current) return restart();
+    if (current) return showExperienceLobby();
     showConnection();
   });
 }
 
 function checkpointRoom() {
-  if (!binding || !match?.matchId || !link) return;
-  // The full authoritative state only goes into the host's own tab storage.
-  const snapshot = link.host
-    ? { ...match, item: null, effect: null }
-    : guestSnapshot;
-  if (snapshot)
-    onlineSave.match(binding, { revision, snapshot, remoteAck, guestMove, guestAudit });
+  if (!binding || !experience || !link) return;
+  const snapshot = match
+    ? (link.host ? { ...match, item: null, effect: null } : guestSnapshot)
+    : null;
+  onlineSave.match(binding, { revision, snapshot, experience, remoteAck, guestMove, guestAudit, roomIntent });
 }
 function onlineMenu() {
   popup(
@@ -596,6 +784,9 @@ function disconnect() {
   old?.close();
   onlineSave.clear();
   pending = false;
+  experience = roomIntent = null;
+  sentReaction = reactionGate();
+  receivedReaction = reactionGate();
   revision = 0;
   queue = Promise.resolve();
   connection = "";
@@ -621,7 +812,12 @@ function resumeRoom() {
   if (!saved) return false;
   try {
     const { snapshot } = saved.app;
-    if (saved.relay.host) {
+    experience = readExperience(saved.app.experience);
+    if (!experience || (snapshot === null ? experience.phase !== "lobby" :
+      snapshot.matchId !== experience.current)) throw Error("Invalid room checkpoint");
+    if (snapshot === null) {
+      match = guestSnapshot = null;
+    } else if (saved.relay.host) {
       if (
         !snapshot.online ||
         !snapshot.stats ||
@@ -638,7 +834,7 @@ function resumeRoom() {
     }
   } catch {
     onlineSave.clear();
-    match = null;
+    experience = match = null;
     return false;
   }
   binding = saved.relay.binding;
@@ -647,6 +843,8 @@ function resumeRoom() {
   guestMove = validMove(saved.app.guestMove) ? saved.app.guestMove : null;
   guestAudit = guestMove ? validateObservation(saved.app.guestAudit) : null;
   pending = !!guestMove;
+  const intent = !saved.relay.host && roomCommand(saved.app.roomIntent, experience);
+  roomIntent = intent ? { ...intent, started: Date.now() } : null;
   game = null;
   connectRoom(null, saved.relay);
   return true;
@@ -668,13 +866,14 @@ function connectRoom(code, recovery) {
     if (
       !transportReady() ||
       !matchingSync(
-        { ticket: guestSync.ticket, matchId: match?.matchId, rev: revision },
+        { ticket: guestSync.ticket, matchId: syncId(), rev: revision },
         msg,
       ) ||
       !guestSync.finish(msg)
     )
       return;
     showConnection();
+    dispatchRoomIntent();
     dispatchGuestMove();
     if (
       match?.phase === "end" &&
@@ -760,8 +959,8 @@ function connectRoom(code, recovery) {
       connected() {
         if (link !== session) return;
         if (recovery) {
-          if (session.host) enqueue(() => render(true));
-        } else if (session.host) enqueue(restart);
+          if (session.host) enqueue(() => match ? render(true) : roomUI());
+        } else if (session.host) enqueue(() => { roomUI(); publishState(); });
         else
           lobby(
             "Synchronising match",
@@ -801,7 +1000,7 @@ function connectRoom(code, recovery) {
           const offer = hostOffer;
           showConnection();
           return enqueue(() => {
-            if (hostOffer === offer && match?.matchId && !offer.finishing)
+            if (hostOffer === offer && syncId() && !offer.finishing)
               publishState({ sync: true, offer });
           });
         }
@@ -809,13 +1008,30 @@ function connectRoom(code, recovery) {
           return enqueue(() => {
             const offer = hostOffer;
             if (!matchingSync(offer?.stamp, msg)) return;
-            if (revision !== msg.rev || match?.matchId !== msg.matchId)
+            if (revision !== msg.rev || syncId() !== msg.matchId)
               publishState({ sync: true, offer });
             else sendSyncReady(offer);
           });
         }
         if (msg.type === "sync-ready" && !session.host) {
           return enqueue(() => receiveSyncReady(msg));
+        }
+        if (msg.type === "reaction" && receivedReaction(msg.value) && o["Receive reactions"]) {
+          if (experience)
+            toast((session.host ? "Guest" : "Host") + " · " + msg.value);
+          return;
+        }
+        if (msg.type === "room-ready" && session.host) {
+          return enqueue(() => {
+            if (transportReady() && !hostBarrier && setReady(experience, 1, msg.ready, msg.epoch)) experienceChanged();
+            else if (transportReady() && !hostBarrier) publishState();
+          });
+        }
+        if (msg.type === "room-return" && session.host && msg.matchId === match?.matchId &&
+            match?.phase === "end" && msg.epoch === experience.epoch) {
+          rematchId = match.matchId;
+          scheduleRematch();
+          return;
         }
         if (msg.type === "match-history" && !session.host) {
           const record = receiver.accept(msg);
@@ -827,9 +1043,35 @@ function connectRoom(code, recovery) {
         }
         if (msg.type === "state" && !session.host) {
           if (!revisionNumber(msg.rev) || msg.rev < revision) return;
-          const next = readView(msg.view);
-          if (!next.matchId) return;
-          return enqueue(async () => {
+          const room = msg.experience === undefined ? experience : readExperience(msg.experience);
+          if (!room || (experience && experience.id !== room.id)) return;
+          if (msg.view === null && room.phase === "lobby") {
+            return enqueue(() => {
+              if (msg.rev < revision || (msg.rev === revision && match)) return;
+              const changing = experience?.phase !== "lobby";
+              revision = msg.rev;
+              experience = room;
+              if (!roomCommand(roomIntent, room)) roomIntent = null;
+              pending = false;
+              guestMove = guestAudit = guestSnapshot = null;
+              if (changing) {
+                abortPresentation();
+                stopReplay();
+                match = game = null;
+                presentScene();
+              }
+              checkpointRoom();
+              roomUI();
+              showConnection();
+              const installed = guestSync.install(msg, room.id);
+              if (installed) void sendRequired(session, { type: "sync-ack", ...installed });
+            });
+          }
+          let next;
+          try { next = readView(msg.view); } catch { return; }
+          if (!next.matchId || next.matchId !== room.current ||
+              (next.phase === "end" ? room.phase !== "result" : room.phase !== "match")) return;
+          return enqueue(() => {
             if (
               msg.rev < revision ||
               (msg.rev === revision &&
@@ -840,6 +1082,8 @@ function connectRoom(code, recovery) {
             const fresh = msg.rev > revision || match?.matchId !== next.matchId;
             const snapshot = msg.sync === true || !!guestSync.ticket;
             revision = msg.rev;
+            experience = room;
+            if (!roomCommand(roomIntent, room)) roomIntent = null;
             const disposition = reconcileMove(
               guestMove,
               next.matchId,
@@ -877,13 +1121,17 @@ function connectRoom(code, recovery) {
               checkpointRoom();
               if (!keepReplay) {
                 stopReplay();
-                modal.close();
+                if (msg.start || snapshot) modal.close();
                 if (snapshot) {
+                  abortPresentation();
                   match.item = match.effect = null;
                   render(true);
                 } else {
-                  if (msg.start) game = null;
-                  await resolveTurn();
+                  if (msg.start) {
+                    abortPresentation();
+                    game = null;
+                  }
+                  queuePresentation();
                 }
               }
             } else {
@@ -927,7 +1175,7 @@ function connectRoom(code, recovery) {
             remoteAck = { ...result, eventIndex };
             revision++;
             publishState({ history: true });
-            return resolveTurn();
+            queuePresentation();
           });
         }
       },
@@ -965,21 +1213,22 @@ function publishState({
   unavailable = false,
   offer,
 } = {}) {
-  if (!link?.host || !match?.matchId) return;
+  if (!link?.host || !experience) return;
+  recordCompletion(match);
   checkpointRoom();
   const session = link;
-  if (historyCache?.id !== match.matchId)
+  if (historyCache?.id !== match?.matchId)
     historyCache =
-      match.phase === "end"
+      match?.phase === "end"
         ? { id: match.matchId, packets: historyPackets(match.history) }
         : null;
   const packets = historyCache?.packets ?? [];
-  const view = guestView(match);
-  if (sync) view.item = view.effect = null;
+  const view = match ? guestView(match) : null;
+  if (sync && view) view.item = view.effect = null;
   if (offer)
     offer.stamp = {
       ticket: offer.ticket,
-      matchId: match.matchId,
+      matchId: syncId(),
       rev: revision,
     };
   const update = (hostUpdate = {});
@@ -990,6 +1239,7 @@ function publishState({
     start,
     sync,
     view,
+    ...(!match || start || match.phase === "end" || offer ? { experience } : {}),
     ack: remoteAck,
     historyParts: unavailable ? 0 : packets.length,
     ...(offer ? { ticket: offer.ticket } : {}),
@@ -1001,7 +1251,7 @@ function publishState({
       scheduleRematch();
     }
   });
-  if (!history || !packets.length || historyFlow?.id === match.matchId) return;
+  if (!history || !packets.length || historyFlow?.id === match?.matchId) return;
   const flow = (historyFlow = { id: match.matchId, progress: Date.now() });
   showConnection();
   void (async () => {
@@ -1040,32 +1290,24 @@ window.addEventListener("pageshow", (event) => {
   queue = Promise.resolve();
   historyFlow = rematchId = null;
   rematchScheduled = false;
-  itemController?.abort();
-  roundController?.abort();
-  animating = false;
-  main.inert = false;
-  screen.replaceChildren();
-  screen.className = "";
+  abortPresentation();
   restoreOnlineOrMenu();
 });
 window.addEventListener("online", () => link?.wake());
 window.addEventListener("offline", () => link?.wake(true));
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) link?.wake(navigator.onLine === false);
+  else if (link && match && !replay && presentation.busy) {
+    abortPresentation();
+    render(true);
+  }
 });
 
 function menu() {
   practice = null;
   campaignView = null;
-  roundController?.abort();
-  roundController=null;
-  main.inert=false;
-  itemController?.abort();
-  itemController=null;
+  abortPresentation();
   stopReplay();
-  animating = false;
-  screen.replaceChildren();
-  screen.className = "";
   disconnect();
   clearTimeout(botTimer);
   game = match = null;
@@ -1077,11 +1319,11 @@ function menu() {
     '<h1 id="game-title" aria-label="Dead Relay">Dead<span>Relay</span></h1>' +
     '<nav class="mode-list" aria-label="Game modes">' +
     [
+      ["online", "Online 1v1", "Host or join a relay room"],
+      ["shared", "Pass &amp; Play", "Two players on one device"],
+      ["solo", "Singleplayer", "Choose a robotic opponent"],
       ["campaign", "Campaign", "Restore five isolated relay facilities"],
       ["mastery", "Mastery", "Challenges, tutorial and item reference"],
-      ["solo", "Singleplayer", "Choose a robotic opponent"],
-      ["shared", "Pass &amp; Play", "Two players on one device"],
-      ["online", "Online 1v1", "Host or join a relay room"],
     ]
       .map(([op, title, desc], i) =>
         btn(
@@ -1647,6 +1889,7 @@ function matchOptions(shared) {
       ["two", shared ? "Player 2" : "Computer"],
       ...(shared ? [["alternate", "Alternate after completed matches"]] : []),
     ]) +
+    (shared ? select("series-format", "Series format", formats.map((n) => [n, formatName(n)])) : "") +
     "</fieldset>" +
     optionRail(
       "distribution",
@@ -1709,20 +1952,21 @@ function updateEnvironmentPreview() {
     "Each of the five environments has a 20% chance per match.";
 }
 function entry(op) {
-  const hosting = op === "relay";
-  const shared = op === "shared" || hosting;
+  const editing = op === "room-edit";
+  const hosting = op === "relay" || (editing && !!link);
+  const shared = op === "shared" || hosting || editing;
   if (hosting)
     popup(
-      "Host with relay",
+      editing ? "Lobby settings" : "Host with relay",
       '<p>Choose the rules, then share your room code.</p><form class="match-form">' +
         matchOptions(true)
           .replace("Player 1", "Host")
           .replace("Player 2", "Guest") +
-        '<div class="form-footer"><button class="hot">Create room</button></div></form>',
+        '<div class="form-footer"><button class="hot">' + (editing ? "Apply settings" : "Create room") + "</button></div></form>",
     );
   else
     popup(
-      shared ? "Pass & Play" : "Singleplayer",
+      editing ? "Lobby settings" : shared ? "Pass & Play" : "Singleplayer",
       "<p>" +
         (shared
           ? "Two players, one screen. Pass the device when the name changes."
@@ -1744,7 +1988,7 @@ function entry(op) {
               "Medium",
             )) +
         matchOptions(shared) +
-        '<div class="form-footer"><p id="setup-status" role="alert"></p><button class="hot">Start game</button></div></form>',
+        '<div class="form-footer"><p id="setup-status" role="alert"></p><button class="hot">' + (editing ? "Apply settings" : "Start game") + "</button></div></form>",
     );
   let savedPresets = loadPresets(statsStorage);
   const picker = $("#preset"),
@@ -1810,6 +2054,21 @@ function entry(op) {
   $("#environment").closest("fieldset").after(preview);
   refreshPresets("Classic");
   loadPreset();
+  if (editing) {
+    const s = experience.settings;
+    const controls = {
+      health: s.max, initial: s.startItems, refill: s.refill ?? "auto",
+      size: s.roundSize ?? "auto", starter: s.firstTurn, limit: s.itemLimit ?? "all",
+      environment: s.environmentChoice, distribution: s.pulseDistribution, "series-format": s.format,
+    };
+    for (const [key, value] of Object.entries(controls)) setSetting(key, String(value));
+    if (!hosting) {
+      [$("#first").value, $("#second").value] = localNames;
+      $("#first").readOnly = $("#second").readOnly = true;
+    }
+    picker.value = "Custom";
+    updateEnvironmentPreview();
+  }
   function markCustom() {
     picker.value = "Custom";
     $("#preset-delete").disabled = true;
@@ -1905,7 +2164,7 @@ function entry(op) {
         "Use different names with letters, numbers, spaces, - or _.";
       return;
     }
-    match = {
+    const setup = {
       ...(opponent ? { opponent, opponentChoice } : {}),
       difficulty: shared ? null : getSetting("difficulty"),
       environmentChoice: getSetting("environment"),
@@ -1916,7 +2175,8 @@ function entry(op) {
       pulseDistribution: getSetting("distribution"),
       firstTurn: $("#starter").value,
       itemLimit:
-        $("#limit").value === "all" ? Infinity : Number($("#limit").value),
+        $("#limit").value === "all" ? null : Number($("#limit").value),
+      format: Number($("#series-format")?.value ?? 1),
       shared: shared && !hosting,
       online: hosting,
       players: [
@@ -1925,14 +2185,26 @@ function entry(op) {
       ],
     };
     modal.close();
-    if (hosting) return connectRoom("");
+    if (editing) {
+      if (link && (!link.host || !connected())) return;
+      if (setRules(experience, setup)) experienceChanged();
+      return;
+    }
+    if (shared) {
+      experience = createExperience(setup);
+      if (hosting) return connectRoom("");
+      localNames = [a, b];
+      experience.ready = [true, true];
+      return startExperienceMatch();
+    }
+    match = { ...setup, itemLimit: setup.itemLimit ?? Infinity };
     restart();
   };
 }
-function restart() {
+function restart(id) {
   rerollEnvironment(match);
   rerollOpponent(match);
-  start(match, { initial: missionById.get(match.campaign?.mission)?.initial });
+  start(match, { matchId: id, initial: missionById.get(match.campaign?.mission)?.initial });
   beginHistory(match);
   if (link?.host) {
     revision++;
@@ -1941,17 +2213,17 @@ function restart() {
   }
   match.covered = match.shared;
   game = null;
+  if (link) return queuePresentation();
   return showRoundOrRender();
 }
-async function showRoundOrRender(routed = false) {
-  const current = match;
+async function showRoundOrRender(routed = false, current = match) {
   if (
     current.phase !== "play" ||
     (game?.matchId === current.matchId && game.round === current.round) ||
     !o["Cinematic round transitions"] ||
     o["Reduced motion"]
   )
-    return render(routed);
+    return render(routed, false, current);
   const view = matchView(current);
   const cue = roundCue(game, view);
   const staged = {
@@ -1975,22 +2247,23 @@ async function showRoundOrRender(routed = false) {
   clearTimeout(botTimer);
   cancelHold();
   animating = true;
-  main.inert = true;
   main.setAttribute("aria-busy", "true");
   draw(staged);
+  showConnection();
   presentScene(staged);
   let arrived = false;
   try {
     await roundVisual(screen, scene, cue, o, {
       signal: controller.signal,
       allowSkip: true,
-      active: () => match === current,
+      speed: visualPace().speed,
+      active: () => roundController === controller && match?.matchId === current.matchId,
       counts() {
         sound(o, true, { signal: controller.signal });
       },
       arrive() {
         arrived = true;
-        render(true, true);
+        render(true, true, current);
         if (!scene?.drawRound && view.opponent) scene?.react?.("round");
       },
     });
@@ -2002,10 +2275,11 @@ async function showRoundOrRender(routed = false) {
       animating = false;
       showConnection();
       scheduleRematch();
-      if (match === current) {
-        if (!arrived) render(true, true);
-        main.querySelector("h2")?.focus({ preventScroll: true });
-        scheduleBot(current);
+      if (match?.matchId === current.matchId) {
+        if (!arrived) render(true, true, current);
+        if (document.activeElement === document.body)
+          main.querySelector("h2")?.focus({ preventScroll: true });
+        if (!link) scheduleBot(current);
       }
     }
   }
@@ -2035,10 +2309,9 @@ function matchView(r) {
         total: r.pulses.length,
       };
 }
-function render(routed = false, holdBot = false) {
+function render(routed = false, holdBot = false, r = match) {
   clearTimeout(botTimer);
-  const r = match;
-  recordCompletion(r);
+  if (r === match) recordCompletion(r);
   const g = matchView(r);
   if (
     !routed &&
@@ -2058,19 +2331,20 @@ function render(routed = false, holdBot = false) {
     toast("Pulse · " + g.last);
   }
   game = g;
-  const restore = main.contains(document.activeElement);
+  const focused = document.activeElement;
+  const restore = main.contains(focused);
   if (r.mastery && practice?.result) masteryResult(practice.exercise, practice.result);
   else draw(g);
   showConnection();
   const heading = main.querySelector("h2");
   if (heading) {
     heading.tabIndex = -1;
-    if (restore || routed || g.phase === "end")
+    if ((restore && !focused.isConnected) || g.phase === "end")
       heading.focus({ preventScroll: true });
   }
-  apply();
+  presentScene(game);
 
-  if (!holdBot) scheduleBot(r);
+  if (!holdBot && !link) scheduleBot(r);
 }
 function scheduleBot(r) {
   if (r.phase === "play" && active()?.ai) {
@@ -2089,13 +2363,17 @@ function localAction(state, player, action, target) {
 }
 
 function play(value, target) {
+  if (!canSubmit({
+    inPlay: match?.phase === "play" && (!link || game?.phase === "play"),
+    ownTurn: link ? game?.turn === game?.you && match?.turn === game?.turn : match && !active()?.ai,
+    covered: match?.covered, ready: !link || connected(), pending,
+    presenting: animating || presentation.busy,
+  })) return;
   if (match?.mastery) {
     if (practice && masteryUI.labAction(practice, value, target)) return resolveTurn();
     return;
   }
   if (link) {
-    if (!connected() || !game || pending || animating || game.turn !== game.you || game.phase !== "play")
-      return;
     if (!link.host) {
       pending = true;
       guestMove = moveCommand(game.matchId, revision, value, target ?? "one");
@@ -2107,13 +2385,13 @@ function play(value, target) {
     }
     pending = true;
     showConnection();
-    enqueue(async () => {
+    enqueue(() => {
       try {
         if (!connected()) return;
         if (localAction(match, match.players[0], value, target)) {
           revision++;
           publishState({ history: true });
-          await resolveTurn();
+          queuePresentation();
         } else toast("Choose another action.");
       } finally {
         pending = false;
@@ -2122,7 +2400,6 @@ function play(value, target) {
     });
     return;
   }
-  if (!match || match.covered || active().ai) return;
   const p = active();
   if (!localAction(match, p, value, target)) return toast("Choose another action.");
   match.covered = match.shared && match.phase === "play" && match.turn !== p.id;
@@ -2148,7 +2425,7 @@ function powerLabel(p, max) {
 function itemSummary(g) {
   if (!g.stats) return "";
   const rows = Object.entries(g.stats)
-    .filter(([name, entry]) => name !== "Delay" || entry.dealt > 0 || entry.used.some(Boolean))
+    .filter(([, entry]) => entry.dealt > 0 || entry.used.some(Boolean))
     .map(
       ([name, entry]) =>
         '<tr><th scope="row">' +
@@ -2163,7 +2440,7 @@ function itemSummary(g) {
     )
     .join("");
   return (
-    '<details class="match-stats" open><summary>Match item statistics</summary>' +
+    rows && '<details class="match-stats" open><summary>Match item statistics</summary>' +
     "<p>Dealt counts new items added to the match; use counts are per player. Stolen items are not new deals.</p>" +
     '<table><thead><tr><th scope="col">Item</th><th scope="col">Dealt</th><th scope="col">' +
     g.players[0].name +
@@ -2175,6 +2452,7 @@ function itemSummary(g) {
   );
 }
 function draw(g) {
+  const room = g.experienceView ?? experience;
   const mission = missionById.get(g.campaign?.mission);
   const me = g.players.find((x) => x.id === g.you),
     end = g.phase === "end",
@@ -2235,7 +2513,8 @@ function draw(g) {
   const won = g.turn === g.you;
   const hasHistory =
     end && histories.list().some((record) => record.id === g.matchId);
-  const title = g.roundChanging ? "Preparing relay" : end
+  const seriesDone = end && room?.settings.format > 1 && seriesWinner(room) !== null;
+  const title = seriesDone ? "Series complete" : g.roundChanging ? "Preparing relay" : end
     ? mission
       ? won ? "Mission complete" : "Mission incomplete"
       : g.shared
@@ -2246,12 +2525,12 @@ function draw(g) {
     : turn && !g.shared
       ? "Your turn"
       : current.name + "’s turn";
-  main.innerHTML =
+  const markup =
     '<section class="panel terminal ' +
     (end
       ? "match-result " + (won || g.shared ? "won" : "lost")
       : "terminal-hud") +
-    '"><div class="hud-header"><div><small class="terminal-label">' +
+    '" data-match="' + g.matchId + '" data-perspective="' + g.you + '"><div class="hud-header"><div><small class="terminal-label">' +
     (g.mastery ? "Training · " + practice.exercise.title + " · " : mission ? mission.title + " · " : "") +
     (end ? "Match complete" : "Round " + String(g.round).padStart(2, "0")) +
     "</small><h2>" +
@@ -2263,22 +2542,28 @@ function draw(g) {
         btn("help", "Help") +
         (mission ? btn("campaign-objectives", "Objectives") : "") +
         btn("history", "Log") +
+        (link ? btn("room-reactions", "React") : "") +
         (g.mastery ? btn("mastery-back", "Exit exercise") : btn("leave", "Leave")) +
         "</div>") +
     "</div>" +
     (link ? '<p class="connection-notice" role="status" hidden></p>' : "") +
+    (!end ? '<p class="action-feedback" role="status"></p>' : "") +
+    scoreLine(room, g.players.map((p) => p.name)) +
     (g.mastery ? masteryUI.drillBrief(practice, btn) : "") +
     (end && !g.shared && !mission
       ? '<p class="result-winner">' + g.winner + " kept their grid online.</p>"
       : "") +
     seats +
+    (end && room ? matchReport(room) + seriesReport(room, experienceNames()) + sessionReport(room, experienceNames()) : "") +
     (end
       ? (mission ? campaignResultMarkup(g) : "") + '<div class="result-actions">' +
         (mission ? btn("campaign-start", won ? "Replay mission" : "Retry mission", "hot", mission.id)+
           (g.campaignResult?.stars ? btn("campaign-continue","Continue Campaign") : "") +
           btn("campaign","Campaign") : link && !link.host
-          ? '<p role="status">Waiting for the host to start a rematch.</p>'
-          : btn("reset", "Rematch", "hot")) +
+          ? '<p role="status">The host starts matches from the lobby.</p>'
+          : (seriesDone ? "" : btn("reset", room?.settings.format > 1 ? "Next match" : "Rematch", "hot"))) +
+        (room ? btn("room-return", "Return to lobby") : "") +
+        (link ? btn("room-reactions", "Send reaction") : "") +
         btn(
           "review-match",
           "Match Log",
@@ -2306,25 +2591,75 @@ function draw(g) {
         itemSummary(g)
       : g.roundChanging ? "" : turnPanel(g, me, turn, btn)) +
     "</section>";
-  for (const b of main.querySelectorAll(".gear button")) {
+  const template = document.createElement("template");
+  template.innerHTML = markup;
+  for (const b of template.content.querySelectorAll(".gear button")) {
     const img = new Image();
     img.alt = "";
     img.src = icon(b.dataset.id);
     b.querySelector("svg")?.replaceWith(img);
   }
+  const old = main.firstElementChild;
+  const next = template.content.firstElementChild;
+  if (!end && old?.classList.contains("terminal-hud") && old.dataset.match === g.matchId &&
+      old.dataset.perspective === g.you) patchChildren(old, next);
+  else main.replaceChildren(next);
 }
 document.onclick = async (e) => {
-  if (animating) return;
-  audio(o);
   const b = e.target.closest("button");
-  if (!b) return;
-  sound(o);
+  if (!b || b.getAttribute("aria-disabled") === "true") return;
   const { op, id } = b.dataset;
+  if ((animating || presentation.busy) && !["help", "history", "settings", "close"].includes(op)) return;
+  audio(o);
+  sound(o);
   if (!op) return;
   if (op.startsWith("mastery")) return masteryAction(op, id);
   if (op.startsWith("campaign")) return campaignAction(op,id);
   if (op === "online") return onlineMenu();
   if (op === "relay") return entry(op);
+  if (op === "room-ready" && experience?.phase === "lobby") {
+    if (link && !connected()) return;
+    const seat = link ? Number(!link.host) : Number(id);
+    const next = !experience.ready[seat];
+    if (link && !link.host) {
+      if (roomIntent) return;
+      roomIntent = { type: "room-ready", epoch: experience.epoch, ready: next };
+      showConnection();
+      dispatchRoomIntent();
+    } else if (setReady(experience, seat, next, experience.epoch)) experienceChanged();
+    return;
+  }
+  if (op === "room-start") return startExperienceMatch();
+  if (op === "room-settings" && experience?.phase === "lobby" && !rulesLocked(experience))
+    return entry("room-edit");
+  if (op === "room-series-reset") {
+    if (experience && (!link || (link.host && connected())) &&
+        experience.results.length &&
+        (seriesWinner(experience) !== null || confirm("End the current series and start a new one?")) &&
+        resetSeries(experience)) experienceChanged();
+    return;
+  }
+  if (op === "room-return" && experience?.phase === "result") {
+    if (!link) return showExperienceLobby();
+    if (!connected() || roomIntent) return;
+    if (link.host) {
+      rematchId = match.matchId;
+      return scheduleRematch();
+    }
+    roomIntent = { type: "room-return", epoch: experience.epoch, matchId: match.matchId };
+    showConnection();
+    dispatchRoomIntent();
+    return;
+  }
+  if (op === "room-reactions" && link && connected())
+    return popup("Send a reaction", '<div class="room-controls">' +
+      reactions.map((value) => btn("room-react", value, "", value)).join("") + "</div>");
+  if (op === "room-react" && link && connected() && experience) {
+    if (!sentReaction(id)) return toast("Wait a moment before sending another reaction.");
+    modal.close();
+    await link.send({ type: "reaction", value: id }, { background: true });
+    return;
+  }
   if (op === "cancel") {
     menu();
     focusPanel();
@@ -2431,8 +2766,13 @@ document.onclick = async (e) => {
     return;
   }
   if (op === "reset") {
-    if (!link) return restart();
-    if (link.host && match?.phase === "end") {
+    if (!link && !experience) return restart();
+    if (!link && experience?.phase === "result") {
+      if (!returnToRoom(experience)) return;
+      experience.ready = [true, true];
+      return startExperienceMatch();
+    }
+    if (link?.host && match?.phase === "end") {
       rematchId = match.matchId;
       showConnection();
       scheduleRematch();
@@ -2454,6 +2794,7 @@ document.onclick = async (e) => {
           "Accessibility & performance",
           ["Reduced motion", "Cinematic round transitions", "Compatibility mode"],
         ],
+        ["Multiplayer", ["Gameplay pacing", "Receive reactions"]],
       ]
         .map(
           ([name, keys]) =>
@@ -2461,10 +2802,10 @@ document.onclick = async (e) => {
             name +
             "</legend>" +
             keys
-              .map((k) => k === "Graphics quality"
-                ? '<label><span>Graphics quality</span><select data-key="Graphics quality">' +
-                  Object.keys(graphicsPresets).map(quality =>
-                    '<option' + (quality === o[k] ? ' selected' : '') + '>' + quality + '</option>',
+              .map((k) => typeof o[k] === "string"
+                ? '<label><span>' + k + '</span><select data-key="' + k + '">' +
+                  (k === "Gameplay pacing" ? pacing : Object.keys(graphicsPresets)).map(value =>
+                    '<option' + (value === o[k] ? ' selected' : '') + '>' + value + '</option>',
                   ).join("") + '</select></label>'
                 :
                   "<label><span>" +

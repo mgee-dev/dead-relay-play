@@ -1,6 +1,6 @@
 import { parseClues, queueCapacity } from "./intel.js?v=item-engine";
 import { environmentId, validEnvironment } from "./environments.js?v=env1";
-import { relayRoom } from "./relay.js?v=recovery-refills";
+import { relayRoom } from "./relay.js?v=experience1";
 import { historyItems as items } from "./match-history.js?v=item-engine";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

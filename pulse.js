@@ -37,6 +37,11 @@ export function pulseVisual(layer, scene, near, hit, options, events) {
     ? (frame) => scene.drawPulse(frame, near, hit)
     : pulseCanvas(layer, visible ? path : null, near, hit, still, low);
 
+  let drawable = true;
+  const paintSafely = (frame) => {
+    if (frame && !drawable) return;
+    try { paint(frame); } catch { drawable = false; }
+  };
   if (!still) events.charge();
   return new Promise((resolve) => {
     const start = performance.now();
@@ -62,7 +67,7 @@ export function pulseVisual(layer, scene, near, hit, options, events) {
         deadline = setTimeout(finish, settle + 80);
       }
       if (!low || crossing || now - last >= 58) {
-        paint(frame);
+        paintSafely(frame);
         last = now;
       }
       if (!launched && frame.phase === "flight") {
@@ -79,7 +84,7 @@ export function pulseVisual(layer, scene, near, hit, options, events) {
       signal?.removeEventListener("abort", finish);
       clearTimeout(deadline);
       cancelAnimationFrame(request);
-      paint(null);
+      paintSafely(null);
       resolve();
     }
     // Background tabs can suspend animation frames. Keep the result visible
