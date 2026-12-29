@@ -26,6 +26,7 @@ export const openingItems = Object.freeze([
   "Shield",
   "Amplifier",
 ]);
+export const maxInventoryCapacity = 6;
 export const seriesFormats = [1, 3, 5, 7];
 export const recoveryItems = Object.freeze(["Repair Pack", "Unstable Battery"]);
 
@@ -112,7 +113,7 @@ export function readExpansion(input) {
     input.v !== 1 ||
     !variantId(input.variant) ||
     input.variant === "puzzle" ||
-    !integer(input.capacity, 1, 6) ||
+    !integer(input.capacity, 1, maxInventoryCapacity) ||
     (input.name !== undefined && !validName(input.name))
   )
     return null;

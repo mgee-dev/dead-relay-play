@@ -41,7 +41,11 @@ import {
   setReady,
   setRules,
 } from "./multiplayer-experience.js";
-import { sessionStore } from "./online-session.js";
+import { applyGuestMove, reconcileMove, sessionStore } from "./online-session.js";
+import { analyzeDecision } from "./decision-analysis.js";
+import {
+  decisionNotebook, decisionsKey, observeDecision, validateObservation,
+} from "./decision-notes.js";
 import { relayVersion } from "./relay.js";
 import { guestView, readView } from "./online.js";
 import { decide, evaluate, observe } from "./ai/evaluate.js";
@@ -289,6 +293,118 @@ test("draft snake order is balanced and interrupted picks recover without duplic
   const invalid = createDraft(rules(), 0);
   invalid.picks.push({ seat: 1, item: "Shield" });
   assert.equal(readDraft(invalid, rules()), null);
+});
+
+
+test("decision reviews round-trip inventories at capacities 1–6 across both online seats", () => {
+  const memory = storage();
+  const legacyId = id(101);
+  const legacyStored = {
+    total: 3, surges: 1, max: 6, hp: 6, rivalHp: 4, rivalCount: 4,
+    hand: ["Delay", "Shield", "Discard", "Spyglass"], used: [],
+    itemLimit: 3, mult: 1, shield: false, rivalShield: false,
+    inverted: false, skip: false, peek: null, clues: [],
+  };
+  const legacyRecord = {
+    id: legacyId, perspective: 0, endedAt: 1, events: [{ actor: 0 }],
+  };
+  const expanded = validateObservation({
+    ...legacyStored,
+    rivalCount: 6,
+    rivalHp: 4,
+    total: 3,
+    surges: 0,
+    hand: ["Shield", "Spyglass", "Repair Pack", "Steal", "Inverter", "Amplifier"],
+  });
+  const route = { kind: "pulse", actor: 0, target: 1 };
+  assert.deepEqual(analyzeDecision(expanded, route).alternatives[0], {
+    items: ["Inverter", "Amplifier"], gain: 2,
+  });
+  memory.setItem(decisionsKey, JSON.stringify({
+    version: 1, matches: [{ id: legacyId, seat: 0, actions: { 0: legacyStored } }],
+  }));
+  for (let capacity = 1; capacity <= 6; capacity++) {
+    for (const seat of [0, 1]) {
+      const who = seat ? "two" : "one";
+      const outside = seat ? "one" : "two";
+      const hand = ["Spyglass", "Amplifier", "Discard", "Inverter", "Shield", "Jammer"].slice(0, capacity);
+      const concealed = Array(capacity).fill("Equilibrium");
+      const { match, random } = engineMatch(
+        rules({ online: true, firstTurn: who, startItems: Math.min(capacity, 4), expansion: extras("classic", capacity) }),
+        200 + 2 * capacity + seat,
+      );
+      match.players[seat].hand = [...hand];
+      match.players[1 - seat].hand = concealed;
+      match.players[1 - seat].hp = 1;
+      match.players[1 - seat].peek = false;
+      match.players[1 - seat].clues = [[7, 2]];
+      match.pulses = [false, true, false, true];
+      beginHistory(match, 1);
+      const readLocal = () => seat
+        ? readView(guestView(match))
+        : {
+            ...match,
+            you: who, hand: match.players[0].hand, peek: match.players[0].peek,
+            clues: match.players[0].clues, total: match.pulses.length,
+            bad: match.pulses.filter(Boolean).length,
+            players: match.players.map((p) => ({ ...p, count: p.hand.length })),
+          };
+      const actor = match.players[seat];
+      const before = match.history.events.length;
+      const scanned = observeDecision(readLocal());
+      assert.deepEqual(scanned.hand, hand);
+      assert.equal(scanned.rivalCount, capacity);
+      assert.equal(scanned.peek, null);
+      assert.deepEqual(scanned.clues, []);
+      assert.ok(!JSON.stringify(scanned).includes("Equilibrium"));
+      assert.equal(act(match, actor, "Spyglass", outside, random), true);
+      const index = match.history.events.length;
+      const pending = observeDecision(readLocal());
+      assert.equal(pending.peek, true);
+
+      const notes = decisionNotebook(memory);
+      notes.record(match.matchId, before, { ...scanned, opponentHand: concealed });
+      assert.deepEqual(notes.forRecord({ ...match.history, perspective: seat }), {});
+      const save = sessionStore(storage(), () => 1000);
+      const binding = "a".repeat(64);
+      save.relay({
+        version: relayVersion, binding, host: !seat, seen: 900,
+        wire: { incoming: 0, outgoing: 0, active: null },
+      });
+      const guestMove = seat
+        ? { id: id(1), matchId: match.matchId, rev: 1, action: "Route", target: outside }
+        : null;
+      save.match(binding, {
+        revision: 1,
+        snapshot: seat ? guestView(match) : match,
+        guestMove, guestAudit: seat ? pending : null,
+        decisionNotes: notes.checkpoint(match.matchId),
+      });
+      const saved = save.load().app;
+      const restored = decisionNotebook(memory);
+      restored.restore(saved.snapshot.matchId, saved.decisionNotes);
+      if (seat) {
+        const ack = applyGuestMove(match, saved.revision, null, saved.guestMove,
+          (action, target) => act(match, actor, action, target, random));
+        assert.equal(reconcileMove(saved.guestMove, match.matchId, 2, ack), "committed");
+        restored.record(match.matchId, index, validateObservation(saved.guestAudit));
+      } else {
+        assert.equal(act(match, actor, "Route", outside, random), true);
+        restored.record(match.matchId, index, pending);
+      }
+      assert.equal(match.phase, "end");
+      restored.finish(match.matchId, seat);
+      const record = { ...match.history, perspective: seat };
+      const rows = decisionNotebook(memory).forRecord(record);
+      assert.deepEqual(rows, { [before]: scanned, [index]: pending });
+      assert.deepEqual(restored.forRecord({ ...record, perspective: 1 - seat }), {});
+      assert.equal(analyzeDecision(rows[index], record.events[index]).rival.loss, 1);
+      assert.ok(analyzeDecision(rows[before], record.events[before]));
+    }
+  }
+  assert.deepEqual(decisionNotebook(memory).forRecord(legacyRecord), { 0: legacyStored });
+  assert.equal(validateObservation({ ...legacyStored, rivalCount: 7 }), null);
+  assert.equal(validateObservation({ ...legacyStored, hand: Array(7).fill("Shield") }), null);
 });
 
 test("Expert keeps its own conditional inference after inversion without seeing hidden order", () => {

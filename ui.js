@@ -51,7 +51,7 @@ import {
   validTicket,
 } from "./online-session.js?v=expansion1";
 import { createMotion } from "./motion.js?v=env1-shutters";
-import { decisionNotebook, observeDecision, validateObservation } from "./decision-notes.js?v=mastery1";
+import { decisionNotebook, observeDecision, validateObservation } from "./decision-notes.js?v=expansion1-review";
 import { itemVisual } from "./item-visual.js?v=item-engine";
 import { receivedItem } from "./item-cues.js?v=item-engine";
 import { start, act, bot } from "./game.js?v=expansion1";
@@ -817,7 +817,11 @@ function checkpointRoom() {
   const snapshot = match
     ? (link.host ? { ...match, item: null, effect: null } : guestSnapshot)
     : null;
-  onlineSave.match(binding, { revision, snapshot, experience, remoteAck, guestMove, guestAudit, roomIntent });
+  const checkpoint = { revision, snapshot, experience, remoteAck, guestMove, guestAudit, roomIntent };
+  const decisionNotes = snapshot && decisions.checkpoint(snapshot.matchId);
+  // Keep the room recoverable if the optional notebook exceeds the storage quota.
+  if (!decisionNotes || !onlineSave.match(binding, { ...checkpoint, decisionNotes }))
+    onlineSave.match(binding, checkpoint);
 }
 function onlineMenu() {
   popup(
@@ -917,6 +921,7 @@ function resumeRoom() {
   remoteAck = validAck(saved.app.remoteAck) ? saved.app.remoteAck : null;
   guestMove = validMove(saved.app.guestMove) ? saved.app.guestMove : null;
   guestAudit = guestMove ? validateObservation(saved.app.guestAudit) : null;
+  if (match) decisions.restore(match.matchId, saved.app.decisionNotes);
   pending = !!guestMove;
   const intent = !saved.relay.host && roomCommand(saved.app.roomIntent, experience);
   roomIntent = intent ? { ...intent, started: Date.now() } : null;

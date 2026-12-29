@@ -89,3 +89,26 @@ Controlled Edge and phone-sized WebKit sessions played an alternating best-of-th
 All 129 regression tests passed. The seeded campaign comparison matched all 2,400 samples. The original Campaign, official Mastery, core balance, pacing preferences, existing account-free hosting and legacy saved data remain in place. Scenario validation checks supported structure and readily identifiable impossible cases. It cannot prove solutions for arbitrary authored content. Bounded local history limits analytic lookback, and Expert's practical advantage remains a playtest question.
 
 [Desktop draft](expansion/desktop-draft.png) · [Mobile rules editor](expansion/mobile-rules.png)
+
+## PR #22 review corrections
+
+Decision Analysis accepts the same six-slot inventory limit as custom rulesets. The existing version 1 notebook remains readable, including historical records of retired modules. Completed notes still require the corresponding match and local seat. Online refreshes restore the local seat's accepted notes from its tab checkpoint, and a pending guest note is promoted only after the host confirms that action. Both sets of notes stay in the owning browser. Earlier decisions that were dropped at capture have no observation to recover.
+
+The regression fixtures cover capacities 1–6, persistence and refresh for both online seats, and a pressure alternative that uses the sixth slot. Controlled two-client Edge and WebKit runs also completed a six-slot match after a host refresh and an interrupted guest action, then opened Decision Analysis on both clients.
+
+### Expert investigation
+
+The default three-module turn limit makes Expert's fourth item-planning step unavailable in ordinary matches. A deeper public route forecast also extends a model that cannot predict the rival's concealed modules. The initial screen varied route depth, confidence, resource weighting, terminal scoring, item branching and the model of an unknown Steal. Greater depth alone provided no consistent gain.
+
+Each validation batch ran 3,600 seeds with both seat assignments, cycling through all five robots and six profiles (Classic, Full Variable, Stock, Adaptive, Mirror and six-slot Custom). The starting grid stayed fixed while the AI seats swapped. Seeds advance by `0x9e3779b1` per pair. The initial screen used seed `2381934287`.
+
+| Expert policy against unchanged Hard | 3394875281 | 1406863789 | 1680249079 |
+| --- | ---: | ---: | ---: |
+| Original | 49.57% | 50.29% | 49.71% |
+| Lower confidence in routes when rival holds modules | 49.85% | 50.51% | |
+| Hard-style settings with Expert's own Inverter inference | 50.51% | 51.07% | |
+| Three-route forecast only when rival has no modules | | 51.14% | 50.56% |
+
+The conditional forecast gained 0.85 percentage points in each of its two trials. Almost all of its extra wins came from the starting seat. In the final paired holdout, its approximate 95% interval for the change was −0.22 to +1.92 percentage points. Mean decision time was 0.224 ms versus 0.223 ms for the original. The tested policies completed every validation match without illegal actions. This is insufficient evidence of a meaningful general advantage, so the PR retains Expert's existing policy and the existing Classic rules.
+
+All 130 regression tests passed after the review corrections.
