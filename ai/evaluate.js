@@ -1,12 +1,11 @@
-import { refillLimit } from "../expansion-variants.js?v=expansion1";
 import { publicForecast, raceValue } from "./forecast.js?v=item-review";
-import { itemOutcomes, legalActions, routes } from "./actions.js?v=expansion1";
+import { itemOutcomes, legalActions, routes } from "./actions.js?v=recovery-refills";
 import {
   afterPulse,
   pulseOutcomes,
   rawSurgeChance,
-} from "./probability.js?v=expansion1";
-import { difficultyConfig } from "./difficulty.js?v=expansion1";
+} from "./probability.js?v=item-engine";
+import { difficultyConfig } from "./difficulty.js?v=item-review";
 import { personalityConfig } from "./personality.js?v=ai2";
 
 // The game owns this adapter. Planning receives only a copy of the available
@@ -41,12 +40,7 @@ export function observe(match, player) {
       match.pulseDistribution === "variable"
         ? 0.5
         : Math.ceil(futureSize / 2) / futureSize,
-    refill: match.expansion
-      ? Math.min(refillLimit(match, match.round + 1), Math.ceil((match.reserve ?? 20) / 2))
-      : match.refill ?? 2,
-    ...(match.expansion ? { capacity: match.expansion.capacity } : {}),
-    ...(match.difficulty === "Expert" && match.inverted && player.carrierRisk != null
-      ? { carrierRisk: player.carrierRisk } : {}),
+    refill: match.refill ?? 2,
     difficulty: match.difficulty,
     opponent: match.opponent,
   };
@@ -82,7 +76,7 @@ function board(state, policy, personality, strategic = false) {
     ) +
     (state.unknown ?? 0) * 0.31;
   // Evaluate room for replenishment even when the current route does not end a round.
-  const room = (held) => Math.min((state.capacity ?? 4) - held, state.refill);
+  const room = (held) => Math.min(4 - held, state.refill);
   const refill = strategic
     ? (0.29 * (room(count) - room(state.rivalCount))) / (1 + state.total * 1.5)
     : 0;
@@ -154,7 +148,7 @@ function routeScore(
             nextRouteValue(next, retained, initiative);
       }
       if (!strategic && policy.lookAhead && !next.total) {
-        const fit = (count) => Math.min(next.refill, (next.capacity ?? 4) - count);
+        const fit = (count) => Math.min(next.refill, 4 - count);
         value +=
           policy.lookAhead *
           0.36 *
@@ -171,18 +165,13 @@ function routeScore(
 // order. Every expanded item outcome spends one node; routes are the leaf.
 export function evaluate(view) {
   const policy = difficultyConfig(view?.difficulty);
-  const identity = personalityConfig(view?.opponent);
-  const expert = view?.difficulty === "Expert";
-  const personality = expert ? {
-    ...identity,
-    item: Object.fromEntries(Object.entries(identity.item).map(([name, value]) => [name, 1.18 * value])),
-  } : identity;
+  const personality = personalityConfig(view?.opponent);
   // Story missions keep their established forecasts and difficulty. Easy also
   // keeps its original one-module policy.
   const strategic = !view?.campaign && policy.depth > 1;
   const forecast =
-    strategic && policy.depth >= 3
-      ? publicForecast(view.max, 0.26 + personality.initiative, expert ? 3 : 2)
+    strategic && policy.depth === 3
+      ? publicForecast(view.max, 0.26 + personality.initiative, 2)
       : null;
   function choices(state) {
     const actions = legalActions(state, policy);

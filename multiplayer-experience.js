@@ -1,8 +1,7 @@
 import { historyItems } from "./match-history.js?v=experience1";
-import { readRules, seriesFormats } from "./expansion-rules.js?v=expansion1";
-import { createDraft, draftAvailability, draftHands, draftTurn, pickDraft, readDraft } from "./expansion-variants.js?v=expansion1";
+import { validEnvironmentChoice } from "./environments.js?v=env1";
 
-export const formats = seriesFormats;
+export const formats = [1, 3, 5, 7];
 export const formatName = (format) =>
   format === 1 ? "Single match" : "Best of " + format;
 export const pacing = ["Cinematic", "Standard", "Rapid"];
@@ -21,7 +20,46 @@ const integer = (n, low = 0, high = Number.MAX_SAFE_INTEGER) =>
 const pair = (value, valid) =>
   Array.isArray(value) && value.length === 2 && value.every(valid);
 const seat = (value) => value === 0 || value === 1;
-export const roomRules = readRules;
+const nullable = (value, low, high) =>
+  value === null || integer(value, low, high);
+
+export function roomRules(input) {
+  if (
+    !input ||
+    !integer(input.max, 1, 12) ||
+    !integer(input.startItems, 0, 4) ||
+    !nullable(input.refill, 0, 4) ||
+    !nullable(input.roundSize, 2, 8) ||
+    !nullable(input.itemLimit, 1, 3) ||
+    !["one", "two", "random", "alternate"].includes(input.firstTurn) ||
+    !["balanced", "variable"].includes(input.pulseDistribution) ||
+    !validEnvironmentChoice(input.environmentChoice) ||
+    !formats.includes(input.format)
+  )
+    return null;
+  const {
+    max,
+    startItems,
+    refill,
+    roundSize,
+    itemLimit,
+    firstTurn,
+    pulseDistribution,
+    environmentChoice,
+    format,
+  } = input;
+  return {
+    max,
+    startItems,
+    refill,
+    roundSize,
+    itemLimit,
+    firstTurn,
+    pulseDistribution,
+    environmentChoice,
+    format,
+  };
+}
 
 const emptyStats = () => ({
   played: 0,
@@ -108,7 +146,7 @@ export function setReady(state, player, ready, epoch) {
   state.ready[player] = ready;
   return true;
 }
-export function beginExperienceMatch(state, matchId, draftStarter = 0) {
+export function beginExperienceMatch(state, matchId) {
   if (
     state?.phase !== "lobby" ||
     !state.ready.every(Boolean) ||
@@ -118,22 +156,12 @@ export function beginExperienceMatch(state, matchId, draftStarter = 0) {
     state.results.some(({ id }) => id === matchId)
   )
     return false;
-  const draft = state.settings.expansion?.variant === "draft";
-  if (draft && !seat(draftStarter)) return false;
-  Object.assign(state, { phase: draft ? "draft" : "match", current: matchId, ready: [false, false] });
-  if (draft) state.draft = createDraft(state.settings, draftStarter);
+  Object.assign(state, {
+    phase: "match",
+    current: matchId,
+    ready: [false, false],
+  });
   return true;
-}
-export function applyDraftPick(state, who, command) {
-  return state?.phase === "draft" && command?.matchId === state.current &&
-    command.epoch === state.epoch && pickDraft(state.draft, who, command.item, command.step);
-}
-export function finishDraft(state) {
-  if (state?.phase !== "draft" || draftTurn(state.draft) !== null) return null;
-  const kits = draftHands(state.draft);
-  state.phase = "match";
-  delete state.draft;
-  return kits;
 }
 export function returnToRoom(state) {
   if (state?.phase !== "result") return false;
@@ -322,7 +350,7 @@ export function readExperience(input) {
   if (
     !id(input?.id) ||
     !integer(input.epoch) ||
-    !["lobby", "draft", "match", "result"].includes(input.phase) ||
+    !["lobby", "match", "result"].includes(input.phase) ||
     !pair(input.ready, (ready) => typeof ready === "boolean") ||
     (input.previousStarter !== null && !seat(input.previousStarter)) ||
     (input.phase === "lobby" ? input.current !== null : !id(input.current))
@@ -345,8 +373,6 @@ export function readExperience(input) {
     (input.phase === "match" && results.some(({ id }) => id === input.current))
   )
     return null;
-  const draft = input.phase === "draft" && settings.expansion?.variant === "draft" ? readDraft(input.draft, settings) : null;
-  if (input.phase === "draft" && (!draft || draftTurn(draft) === null)) return null;
   const state = {
     id: input.id,
     epoch: input.epoch,
@@ -357,9 +383,8 @@ export function readExperience(input) {
     previousStarter: input.previousStarter,
     results,
     session,
-    ...(draft ? { draft } : {}),
   };
-  if (["match", "draft"].includes(input.phase) && seriesWinner(state) !== null) return null;
+  if (input.phase === "match" && seriesWinner(state) !== null) return null;
   return state;
 }
 
@@ -372,11 +397,6 @@ export function roomCommand(input, room) {
     input.ready !== room.ready[1]
   )
     return { type: input.type, epoch: input.epoch, ready: input.ready };
-  if (room.phase === "draft" && input.type === "draft-pick" && input.matchId === room.current &&
-      input.step === room.draft.picks.length && draftTurn(room.draft) === 1 &&
-      draftAvailability(room.draft, input.item) > 0 &&
-      !room.draft.picks.some(({ seat, item }) => seat === 1 && item === input.item))
-    return { type: input.type, epoch: input.epoch, matchId: input.matchId, step: input.step, item: input.item };
   if (
     room.phase === "result" &&
     input.type === "room-return" &&

@@ -3,6 +3,7 @@ import { allowsItem } from "../rules.js";
 import { beginHistory, historyItems } from "../match-history.js";
 import { opponents } from "../opponents.js";
 import { decide, observe } from "./evaluate.js";
+import { difficulties } from "./difficulty.js";
 import { legacyBot } from "./legacy.js";
 
 export const configurations = {
@@ -40,7 +41,7 @@ export function settingsFor(preset = "classic", overrides = {}) {
 }
 
 export const variants = Object.keys(opponents).flatMap((opponent) =>
-  ["Easy", "Medium", "Hard"].map((difficulty) => ({
+  Object.keys(difficulties).map((difficulty) => ({
     opponent,
     difficulty,
     engine: "2.0",

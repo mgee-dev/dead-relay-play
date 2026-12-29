@@ -1,7 +1,7 @@
 import { privateChance } from "../intel.js?v=item-engine";
 
 export function rawSurgeChance(state) {
-  return state.carrierRisk ?? (state.total ? privateChance(state) : state.refillRisk);
+  return state.total ? privateChance(state) : state.refillRisk;
 }
 
 export function pulseOutcomes(chance) {
@@ -17,6 +17,5 @@ export function afterPulse(state, rawSurge) {
     surges: state.surges - Number(rawSurge),
     peek: null,
     clues: [],
-    ...(state.carrierRisk == null ? {} : { carrierRisk: null }),
   };
 }

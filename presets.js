@@ -21,7 +21,7 @@ const allowed = {
   limit: ["1", "2", "3", "all"],
   starter: ["random", "one", "two", "alternate"],
   distribution: ["balanced", "variable"],
-  difficulty: ["Easy", "Medium", "Hard", "Expert"],
+  difficulty: ["Easy", "Medium", "Hard"],
 };
 export function validPresetName(name) {
   return (

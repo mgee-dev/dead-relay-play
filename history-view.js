@@ -1,4 +1,3 @@
-import { variants } from "./expansion-rules.js?v=expansion1";
 import { missionById } from "./campaign-data.js?v=campaign1";
 import { environmentId, environments } from "./environments.js?v=env1";
 import { opponents, opponentId } from "./opponents.js?v=robots1";
@@ -125,7 +124,7 @@ export function historyList(records, filters) {
       "Difficulty",
       [
         ["", "All difficulties"],
-        ...["Easy", "Medium", "Hard", "Expert"].map((d) => [d, d]),
+        ...["Easy", "Medium", "Hard"].map((d) => [d, d]),
       ],
       filters.difficulty,
     ) +
@@ -186,10 +185,7 @@ export function eventText(e, r) {
         e.surges +
         " Surge pulses. " +
         name(e.actor) +
-        " has control." +
-        (e.variantState?.condition ? " " + e.variantState.condition +
-          " · next " + e.variantState.nextCondition + "." : e.variantState?.reserve !== undefined ?
-          " " + e.variantState.reserve + " modules remain in reserve." : "")
+        " has control."
       );
     case "turn":
       return name(e.actor) + " starts the turn.";
@@ -344,12 +340,6 @@ function analysis(r) {
     ["Refill per round", s.refill ?? "Auto"],
     ["Pulses per round", s.roundSize ?? "Auto"],
     ["Item limit", s.itemLimit ?? "Unlimited"],
-    ...(s.expansion ? [
-      ["Variant", variants[s.expansion.variant].name],
-      ["Inventory capacity", s.expansion.capacity],
-      ...(s.expansion.name ? [["Ruleset", s.expansion.name]] : []),
-    ] : []),
-    ...(r.draft ? [["Opening draft", r.draft.picks.map(({seat,item}) => r.players[seat] + " " + item).join(" · ")]] : []),
     [
       "First turn",
       s.firstTurn === "random"

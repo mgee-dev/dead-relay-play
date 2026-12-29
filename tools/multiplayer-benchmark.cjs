@@ -302,16 +302,6 @@ const compact = (result) =>
       rematches = [],
       memory = [await snapshot()],
       recovery = [];
-    const measureStorage = (page) =>
-      page.evaluate(() => {
-        const bytes = (storage) =>
-          Object.keys(storage).reduce(
-            (sum, key) => sum + 2 * (key.length + storage.getItem(key).length),
-            0,
-          );
-        return { local: bytes(localStorage), session: bytes(sessionStorage) };
-      });
-    const storageStart = await Promise.all(pages.map(measureStorage));
     const firstMatch = (await checkpoint(host)).snapshot.matchId;
     if (process.env.DR_WEBGL === "1")
       await host
@@ -347,10 +337,6 @@ const compact = (result) =>
       assert.equal((await checkpoint(host)).experience.session.played, games);
     assert.deepEqual(faults, []);
     const frames = await host.evaluate(() => globalThis.benchFrames);
-    const storage = {
-      start: storageStart,
-      end: await Promise.all(pages.map(measureStorage)),
-    };
     console.log(
       JSON.stringify({
         engine,
@@ -364,7 +350,6 @@ const compact = (result) =>
         traffic,
         frames,
         assets,
-        storage,
       }),
     );
     for (const ctx of contexts) await ctx.close();

@@ -1,5 +1,3 @@
-import { activeItems, readExpansion, seriesFormats } from "./expansion-rules.js?v=expansion1";
-import { publicVariant, readDraft, validPublicVariant } from "./expansion-variants.js?v=expansion1";
 import { queueCapacity } from "./intel.js?v=item-engine";
 import { missionById } from "./campaign-data.js?v=campaign1";
 import { validEnvironment } from "./environments.js?v=env1";
@@ -25,7 +23,7 @@ export const historyItems = [
   "Spectrum",
   "Delay",
 ];
-const difficulties = ["Easy", "Medium", "Hard", "Expert"];
+const difficulties = ["Easy", "Medium", "Hard"];
 const modes = ["solo", "online", "shared"];
 const seat = (id) => (id === "two" ? 1 : 0);
 const int = (x, min, max = Number.MAX_SAFE_INTEGER) =>
@@ -47,8 +45,6 @@ function roundEvent(r, turn) {
     total: r.pulses.length,
     surges: r.pulses.filter(Boolean).length,
     power: powers(r),
-    ...(r.expansion ? { variantState: publicVariant(r) } : {}),
-    ...(r.analyticsEnabled ? { held: r.players.map((p) => p.hand.length) } : {}),
   };
 }
 
@@ -58,8 +54,6 @@ export function beginHistory(r, now = Date.now()) {
   r.history = {
     id: r.matchId,
     mode,
-    ...(r.competition ? { competition: r.competition } : {}),
-    ...(r.draftLog ? { draft: r.draftLog } : {}),
     ...(r.campaign
       ? {
           campaign: {
@@ -85,7 +79,6 @@ export function beginHistory(r, now = Date.now()) {
       firstTurn: alternating ? r.startingSeat : (r.firstTurn ?? "one"),
       ...(alternating ? { alternating: true } : {}),
       distribution: r.pulseDistribution ?? "balanced",
-      ...(r.expansion ? { expansion: r.expansion } : {}),
     },
     initialPower: powers(r),
     events: [roundEvent(r, 1)],
@@ -127,7 +120,6 @@ export function captureAction(r, actor, action, target, apply, now = Date.now) {
   history.events.push(row);
   if (r.phase === "end") {
     history.winner = seat(r.turn);
-    if (r.analyticsEnabled) history.dealt = activeItems.map((item) => r.stats[item].dealt);
     history.endedAt = Math.max(history.startedAt, now());
     history.events.push({
       kind: "end",
@@ -205,18 +197,6 @@ export function validHistory(record) {
   )
     return false;
   const s = record.settings;
-  const rules = s?.expansion === undefined ? null : readExpansion(s.expansion);
-  if (s?.expansion !== undefined && !rules) return false;
-  if (record.competition !== undefined) {
-    const c = record.competition;
-    if (!c || !validId(c.room) || !validId(c.series) || !seriesFormats.includes(c.format) ||
-        !int(c.leg, 1, c.format) || record.mode === "solo") return false;
-  }
-  if (record.draft !== undefined && (rules?.variant !== "draft" ||
-      !readDraft(record.draft, { max: s.max, startItems: s.startItems, expansion: rules }) ||
-      record.draft.picks.length !== s.startItems * 2)) return false;
-  if (record.dealt !== undefined && (!Array.isArray(record.dealt) ||
-      record.dealt.length !== activeItems.length || !record.dealt.every((n) => int(n, 0)))) return false;
   if (
     !s ||
     !int(s.max, 1, 12) ||
@@ -246,12 +226,6 @@ export function validHistory(record) {
     events.at(-1).actor !== record.winner
   )
     return false;
-  for (const event of events) {
-    if (event?.held !== undefined && (!Array.isArray(event.held) || event.held.length !== 2 ||
-        !event.held.every((value) => int(value, 0, rules?.capacity ?? 4)))) return false;
-    if (event?.kind === "round" && ["stock", "adaptive"].includes(rules?.variant) &&
-        !validPublicVariant(event.variantState, rules.variant, event.round)) return false;
-  }
   let turn = 1,
     round = 1,
     actor = events[0].actor,
@@ -418,7 +392,7 @@ export function detailedStats(records) {
     longestLoss,
     rates,
     recent: ordered.slice(-8).reverse(),
-    byDifficulty: difficulties.filter((name) => name !== "Expert" || rows.some((r) => r.difficulty === name)).map((name) => {
+    byDifficulty: difficulties.map((name) => {
       const group = rows.filter((r) => r.difficulty === name);
       const count = group.length;
       return {

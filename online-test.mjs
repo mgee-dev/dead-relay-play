@@ -244,11 +244,9 @@ test(
       if (ack?.accepted && ack !== last) revision++;
       last = ack;
     };
-    const clocks = { heartbeat: 8000, idle: 10000 };
-    let host = seat(t, true, { message: apply }, undefined, clocks);
-    let guest = seat(t, false, {}, undefined, clocks);
-    await until(() => host.log.connected && guest.log.connected &&
-      host.log.checkpoint?.wire.outgoing === 1 && guest.log.checkpoint?.wire.outgoing === 1);
+    let host = seat(t, true, { message: apply });
+    let guest = seat(t, false);
+    await until(() => host.log.connected && guest.log.connected);
     relay.set("g", true);
     const first = guest.send(command);
     await until(() => guest.log.checkpoint.wire.active?.includes(command.id));
@@ -258,8 +256,8 @@ test(
     guest.suspend();
     assert.equal(await first, false);
     relay.set("g", false);
-    host = seat(t, true, { message: apply }, h, clocks);
-    guest = seat(t, false, {}, g, clocks);
+    host = seat(t, true, { message: apply }, h);
+    guest = seat(t, false, {}, g);
     await until(() => commits === 1);
     assert.equal(await guest.send(command), true);
     assert.equal(commits, 1);
@@ -351,13 +349,9 @@ test(
     const apply = (message) => {
       if (message.type === "move") applied++;
     };
-    // Let the establish envelopes finish before muting receipts. Otherwise
-    // the fixture can block its own first move behind an unfinished probe.
-    const clocks = { heartbeat: 8000 };
-    let host = seat(t, true, { message: apply }, undefined, clocks);
-    let guest = seat(t, false, {}, undefined, clocks);
-    await until(() => host.log.connected && guest.log.connected &&
-      host.log.checkpoint?.wire.outgoing === 1 && guest.log.checkpoint?.wire.outgoing === 1);
+    let host = seat(t, true, { message: apply });
+    let guest = seat(t, false);
+    await until(() => host.log.connected && guest.log.connected);
     relay.mute("h", true);
     const message = { type: "move", rev: 8 };
     const previous = guest.send(message);
@@ -371,8 +365,8 @@ test(
     guest.suspend();
     assert.equal(await previous, false);
     relay.mute("h", false);
-    host = seat(t, true, { message: apply }, h, clocks);
-    guest = seat(t, false, {}, g, clocks);
+    host = seat(t, true, { message: apply }, h);
+    guest = seat(t, false, {}, g);
     await until(() => guest.log.checkpoint.wire.outgoing > g.wire.outgoing);
     assert.equal(applied, 1);
     assert.equal(await guest.send({ type: "move", rev: 9 }), true);

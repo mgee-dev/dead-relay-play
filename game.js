@@ -1,8 +1,6 @@
-import { standardRefillWeights } from "./expansion-rules.js?v=expansion1";
-import { advancedRefill, consumeSupply, customOpening, gridCondition, setupSupply } from "./expansion-variants.js?v=expansion1";
-import { consumeClues, privateChance, spectrumMask } from "./intel.js?v=item-engine";
+import { consumeClues, spectrumMask } from "./intel.js?v=item-engine";
 import { allowsItem, canChain } from "./rules.js?v=recovery-refills";
-import { decide, observe } from "./ai/evaluate.js?v=expansion1";
+import { decide, observe } from "./ai/evaluate.js?v=recovery-refills";
 import { captureAction, historyItems } from "./match-history.js?v=competitive3";
 function rand(n) {
   const bound = 2 ** 32 - (2 ** 32 % n);
@@ -24,7 +22,19 @@ const classicWeights = {
   Amplifier: 12,
   "Repair Pack": 13,
 };
-export const refillWeights = standardRefillWeights;
+export const refillWeights = Object.freeze({
+  Spyglass: 12,
+  Discard: 11,
+  Jammer: 9,
+  Inverter: 9,
+  Steal: 10,
+  Shield: 8,
+  Amplifier: 11,
+  "Repair Pack": 14,
+  Equilibrium: 4,
+  Generator: 2,
+  Spectrum: 5,
+});
 export const batteryRefillEvery = 20;
 export function recoveryRefill(round) {
   const base = refillWeights["Repair Pack"];
@@ -175,30 +185,21 @@ function deal(r, random = rand, recentOpenings = openings, hands) {
     for (const [index, player] of r.players.entries()) {
       player.hand = [...hands[index]];
       player.recent = [...player.hand];
-      for (const name of player.hand) {
-        consumeSupply(r, name);
-        r.stats[name].dealt++;
-      }
+      for (const name of player.hand) r.stats[name].dealt++;
     }
   } else if (r.round === 1) {
     const players = living(r);
-    const count = r.startItems ?? 2;
-    let kits;
-    if (r.expansion?.weights) {
-      kits = players.map(() => customOpening({ ...r, startItems: count }, random));
-    } else if (r.expansion?.variant === "mirror") {
-      kits = [openingHand(count, "mirror", new Set(), recentOpenings, random)];
-    } else {
-      kits = openingDeal(count, players, recentOpenings, random, !r.campaign && r.max > 1);
-    }
-    if (r.expansion?.variant === "mirror") kits = players.map(() => [...kits[0]]);
+    const kits = openingDeal(
+      r.startItems ?? 2,
+      players,
+      recentOpenings,
+      random,
+      !r.campaign && r.max > 1,
+    );
     for (const [index, p] of players.entries()) {
       p.hand = kits[index];
       p.recent = [...p.hand];
-      for (const name of p.hand) {
-        consumeSupply(r, name);
-        r.stats[name].dealt++;
-      }
+      for (const name of p.hand) r.stats[name].dealt++;
     }
     try {
       if (recentOpenings === openings)
@@ -206,13 +207,11 @@ function deal(r, random = rand, recentOpenings = openings, hands) {
     } catch {
       /* Session only. */
     }
-  } else if (r.expansion && (r.expansion.weights || ["stock", "adaptive"].includes(r.expansion.variant))) {
-    advancedRefill(r, living(r), random, recoveryRefill(r.round));
   } else {
     for (const p of living(r)) {
       const count = r.refill ?? 2;
       const added = [];
-      for (let i = 0; i < count && p.hand.length < (r.expansion?.capacity ?? 4); i++) {
+      for (let i = 0; i < count && p.hand.length < 4; i++) {
         const item = drawItem(
           random,
           p.hand,
@@ -229,8 +228,7 @@ function deal(r, random = rand, recentOpenings = openings, hands) {
       if (added.length) p.recent = added;
     }
   }
-  note(r, "Round " + r.round + " · " + n + " new pulses" +
-    (r.expansion?.variant === "adaptive" ? " · " + gridCondition(r.round) : ""));
+  note(r, "Round " + r.round + " · " + n + " new pulses");
 }
 function start(
   r,
@@ -281,7 +279,6 @@ function start(
     r.turn = firstTurn ?? humans[0].id;
   }
   r.startingSeat = r.turn;
-  if (r.expansion) setupSupply(r);
   deal(r, random, recentOpenings, initial?.hands);
 }
 function next(r, id) {
@@ -383,11 +380,7 @@ function applyAction(r, p, action, target, random) {
       case "Inverter":
         // Apply the flip on consumption so public counts never reveal its direction.
         r.inverted = true;
-        const belief = r.difficulty === "Expert" ? privateChance({
-          total: r.pulses.length, surges: r.pulses.filter(Boolean).length, peek: p.peek, clues: p.clues,
-        }) : null;
         clearIntel(r);
-        if (belief !== null) p.carrierRisk = belief;
         break;
       case "Shield":
         p.shield = true;
@@ -455,7 +448,6 @@ function clearIntel(r) {
   for (const player of r.players) {
     player.peek = null;
     player.clues = [];
-    if (player.carrierRisk != null) delete player.carrierRisk;
   }
 }
 function finishTurn(r, p, repeat, random) {

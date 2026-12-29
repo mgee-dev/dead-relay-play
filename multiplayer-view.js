@@ -1,4 +1,3 @@
-import { activeItems, refillChances, variants } from "./expansion-rules.js?v=expansion1";
 import { environments } from "./environments.js?v=env1";
 import { historyItems } from "./match-history.js?v=experience1";
 import {
@@ -6,7 +5,7 @@ import {
   seriesScore,
   seriesWinner,
   winsNeeded,
-} from "./multiplayer-experience.js?v=expansion1";
+} from "./multiplayer-experience.js?v=experience1";
 
 export function roomPreview(settings, names) {
   const starter = {
@@ -17,11 +16,6 @@ export function roomPreview(settings, names) {
   };
   return [
     ["Format", formatName(settings.format)],
-    ...(settings.expansion ? [
-      ["Variant", variants[settings.expansion.variant].name],
-      ["Inventory", settings.expansion.capacity + " slots"],
-      ...(settings.expansion.name ? [["Ruleset", settings.expansion.name]] : []),
-    ] : []),
     ["Grid power", settings.max],
     ["Opening items", settings.startItems],
     ["Refill", settings.refill ?? "Auto · 2"],
@@ -186,13 +180,4 @@ export function sessionReport(room, names) {
       .join("") +
     "</tbody></table></details>"
   );
-}
-
-export function roomPool(settings) {
-  if (!settings.expansion?.weights) return "";
-  const shares = refillChances(settings);
-  return '<details class="room-report"><summary>Base refill shares</summary>' +
-    '<dl class="room-rules">' + activeItems.filter((item) => shares[item] > 0)
-      .map((item) => '<div><dt>' + item + '</dt><dd>' +
-        (shares[item] * 100).toFixed(1) + '%</dd></div>').join("") + "</dl></details>";
 }

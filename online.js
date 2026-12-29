@@ -1,8 +1,6 @@
-import { variantId } from "./expansion-rules.js?v=expansion1";
-import { publicVariant, validPublicVariant } from "./expansion-variants.js?v=expansion1";
 import { parseClues, queueCapacity } from "./intel.js?v=item-engine";
 import { environmentId, validEnvironment } from "./environments.js?v=env1";
-import { relayRoom } from "./relay.js?v=expansion1";
+import { relayRoom } from "./relay.js?v=experience1";
 import { historyItems as items } from "./match-history.js?v=item-engine";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -21,7 +19,6 @@ export function guestView(r) {
   const me = r.players[1];
   return {
     phase: r.phase,
-    ...(r.expansion ? { variant: r.expansion.variant, capacity: r.expansion.capacity, variantState: publicVariant(r) } : {}),
     ...(validEnvironment(r.environment) ? { environment: r.environment } : {}),
     matchId: r.matchId ?? null,
     round: r.round,
@@ -72,7 +69,7 @@ export function readView(v) {
       (v.phase === "end" || v.total >= 1) &&
       v.bad <= v.total &&
       v.max >= 1 &&
-      v.hand?.length <= (v.capacity ?? 4),
+      v.hand?.length <= 4,
   );
   check(v.environment === undefined || validEnvironment(v.environment));
   check(ids.includes(v.turn) && ["play", "end"].includes(v.phase));
@@ -84,16 +81,12 @@ export function readView(v) {
         (s) => typeof s === "string" && s.length <= 180 && !/[<>&]/.test(s),
       ),
   );
-  const capacity = v.capacity === undefined ? 4 : number(v.capacity, 6);
-  check(capacity >= 1 && (v.variant === undefined ? v.capacity === undefined : variantId(v.variant) && v.variant !== "puzzle"));
-  const variantState = validPublicVariant(v.variantState, v.variant, v.round);
-  check(!["stock", "adaptive"].includes(v.variant) || variantState);
   const players = v.players.map((p, i) => ({
     id: ids[i],
     name: names[i],
     hp: number(p.hp, 12),
     shield: !!p.shield,
-    count: number(p.count, capacity),
+    count: number(p.count, 4),
   }));
   const item = v.item,
     e = v.effect;
@@ -118,7 +111,6 @@ export function readView(v) {
   const clues = ownTurn && !v.inverted ? parseClues(v.clues, { total, surges: bad, peek }) : [];
   return {
     online: true,
-    ...(v.variant ? { variant: v.variant, capacity, variantState } : {}),
     environment: environmentId(v.environment),
     shared: false,
     matchId: typeof v.matchId === "string" && /^[0-9a-f]{32}$/.test(v.matchId) ? v.matchId : null,

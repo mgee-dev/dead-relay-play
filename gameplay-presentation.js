@@ -1,6 +1,6 @@
-// Commit order belongs to the caller. Faster modes keep a short backlog;
-// Cinematic preserves more of the original action sequence without an unbounded queue.
-export function presentationQueue(present, changed = () => {}, waitingLimit = () => 2) {
+// Commit order belongs to the caller. Keep at most the two most recent waiting
+// visual frames so a slow viewer can catch up with a faster peer.
+export function presentationQueue(present, changed = () => {}) {
   let active = null;
   const waiting = [];
   function next() {
@@ -28,8 +28,7 @@ export function presentationQueue(present, changed = () => {}, waitingLimit = ()
     },
     push(frame) {
       waiting.push(frame);
-      const limit = waitingLimit() === 8 ? 8 : 2;
-      while (waiting.length > limit) waiting.shift();
+      if (waiting.length > 2) waiting.shift();
       next();
     },
     clear() {
@@ -39,15 +38,6 @@ export function presentationQueue(present, changed = () => {}, waitingLimit = ()
       changed();
     },
   };
-}
-
-// Standard was the original automatically saved default. Restore the full
-// presentation once, while retaining an explicitly selected Rapid preference.
-export function initialPresentationPace(saved) {
-  const name = saved?.["Gameplay pacing"];
-  if (name === "Rapid" || name === "Cinematic") return name;
-  return name === "Standard" && saved?.cinematicPresentationRevision === 1
-    ? "Standard" : "Cinematic";
 }
 
 export function presentationPace(name, multiplayer) {

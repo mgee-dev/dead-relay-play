@@ -2,7 +2,7 @@ import { opponents, opponentId } from "./opponents.js?v=robots1";
 import { historyItems as items } from "./match-history.js?v=item-engine";
 
 export const lifetimeKey = "dead-relay.lifetime.v1";
-const modes = ["Easy", "Medium", "Hard", "Expert", "Online", "Pass & Play"];
+const modes = ["Easy", "Medium", "Hard", "Online", "Pass & Play"];
 const count = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
 const validId = (id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
 
@@ -43,7 +43,7 @@ export function loadLifetime(storage) {
     }
     // Earlier releases used the Echo model and baseline AI for every solo match.
     if (raw.opponents === undefined) {
-      for (const name of ["Easy", "Medium", "Hard", "Expert"])
+      for (const name of ["Easy", "Medium", "Hard"])
         for (const key of ["played", "wins", "losses"])
           data.opponents.echo[key] += data.modes[name][key];
     } else

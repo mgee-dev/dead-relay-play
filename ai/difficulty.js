@@ -25,10 +25,6 @@ export const difficulties = {
     resources: 1,
     noise: 0.064,
   },
-  Expert: {
-    items: Infinity, depth: 4, nodes: 112, planningNodes: 420, lookAhead: 0.87,
-    resources: 1.08, noise: 0.025,
-  },
 };
 export const difficultyConfig = (level) =>
   Object.hasOwn(difficulties, level)
